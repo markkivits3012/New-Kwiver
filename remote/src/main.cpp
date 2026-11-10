@@ -1,7 +1,8 @@
 // Handheld remote for the golf cart: reads the BK-880 GPS, joins the Pi's
-// hotspot, sends a signed heartbeat with its position every second, and a big
-// STOP button. Wire format and session rules: ../PROTOCOL.md (keep in step
-// with server/remote.py).
+// hotspot, sends a signed heartbeat with its position every second, and
+// carries STOP, hold-to-drive and "next tee" to the Pi. Wire format and session
+// rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
+// drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
 // USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS.
 #include <Arduino.h>
@@ -12,13 +13,16 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <Wire.h>
+#include <lvgl.h>
 #include <mbedtls/md.h>
 
 #include "board.h"
+#include "remote.h"
 
 static const IPAddress PI_IP(10, 42, 0, 1);
 static const uint16_t PI_PORT = 8091;
 static const uint32_t SEND_MS = 1000;      // hello / heartbeat
+static const uint32_t DRIVE_MS = 200;      // repeat while an arrow is held; the Pi stops 0.6 s after the last
 static const uint32_t LINK_MS = 3000;      // no ack this long: link lost
 static const uint32_t REHELLO_MS = 10000;  // no ack this long: start a new session
 static const uint32_t FIX_STALE_MS = 3000;
@@ -27,12 +31,8 @@ static const float ACC_PER_HDOP_M = 2.5;   // no GST in the default NMEA: estima
 static const int STOP_COPIES = 5;
 static const uint32_t STOP_GAP_MS = 100;
 static const uint32_t POWER_HOLD_MS = 2000;
-
-// colours (RGB565)
-static const uint16_t C_BG = 0x0861, C_FG = 0xFFFF, C_MUTED = 0x9CD3, C_GREEN = 0x3E8F,
-                      C_AMBER = 0xF660, C_RED = 0xF20A, C_RED_DARK = 0x9800;
-// STOP button: the lower half of the screen, clear of the rounded corners
-static const int16_t SX = 14, SY = 150, SW = LCD_W - 28, SH = 112;
+static const uint32_t UI_MS = 250;         // refresh the numbers on screen
+static const int LV_ROWS = 40;             // LVGL draws this many rows at a time
 
 Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI, GFX_NOT_DEFINED);
 Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0, true, LCD_W, LCD_H, 0, LCD_ROW_OFFSET, 0, LCD_ROW_OFFSET);
@@ -41,20 +41,25 @@ TinyGPSPlus gps;
 TinyGPSCustom ggaQ(gps, "GPGGA", 6), gnggaQ(gps, "GNGGA", 6);  // fix quality
 WiFiUDP udp;
 Preferences prefs;
+PiInfo pi;
 
 String ssid, pass;
 uint8_t key[16];
-bool paired = false;
+bool isPaired = false;
 
 char sid[17] = "";       // session from the Pi's welcome; empty = say hello
 char nonce[9] = "";
-uint32_t seq = 0, lastSend = 0, lastAck = 0, sessionStart = 0;
-String trolley = "";     // from the last ack
+uint32_t seq = 0, lastSend = 0, lastAck = 0;
 int stopLeft = 0;
 uint32_t nextStop = 0, stopPressed = 0;
+int8_t driveV = 0, driveW = 0;
+int letGoLeft = 0;       // "let go" (0, 0) drive messages still to send
+uint32_t lastDrive = 0;
+bool nextTeeDue = false;
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
-bool touching = false;
 uint32_t pwrDown = 0;
+
+uint32_t nowMs() { return millis(); }
 
 // ---- signing --------------------------------------------------------------------
 void mac(const char *body, size_t n, char out[33]) {
@@ -79,8 +84,11 @@ void sendSigned(const char *body) {
   udp.endPacket();
 }
 
-// ---- GPS ------------------------------------------------------------------------
+// ---- GPS and battery ------------------------------------------------------------------
 bool fixFresh() { return gps.location.isValid() && gps.location.age() < FIX_STALE_MS; }
+int fixSats() { return gps.satellites.value(); }
+float fixAccM() { return gps.hdop.isValid() ? gps.hdop.hdop() * ACC_PER_HDOP_M : 0; }
+bool gpsData() { return gps.passedChecksum() > 0; }
 
 int fixQuality() {
   const char *q = gnggaQ.isValid() ? gnggaQ.value() : ggaQ.isValid() ? ggaQ.value() : "0";
@@ -106,7 +114,27 @@ int batteryPct() {
 }
 
 // ---- link -----------------------------------------------------------------------
+bool paired() { return isPaired; }
+bool wifiUp() { return WiFi.status() == WL_CONNECTED; }
 bool linked() { return sid[0] && lastAck && millis() - lastAck < LINK_MS; }
+
+void stopNow() {
+  stopLeft = STOP_COPIES;
+  nextStop = 0;
+  stopPressed = millis();
+  driveV = driveW = 0;
+  letGoLeft = 0;  // STOP already halts it
+}
+
+void driveSet(int8_t v, int8_t w) {
+  if (v == driveV && w == driveW) return;
+  bool was = driveV || driveW;
+  driveV = v, driveW = w;
+  lastDrive = 0;                   // send the change now
+  if (was && !v && !w) letGoLeft = 2;  // twice: UDP may drop one (the Pi's timeout is the backstop)
+}
+
+void sendNextTee() { nextTeeDue = true; }
 
 void sendHello() {
   snprintf(nonce, sizeof nonce, "%08lx", (unsigned long)esp_random());
@@ -121,9 +149,8 @@ void sendHeartbeat() {
     int q = fixQuality();
     char qs[5] = "null";
     if (q > 0) snprintf(qs, sizeof qs, "%d", q);
-    float acc = gps.hdop.isValid() ? gps.hdop.hdop() * ACC_PER_HDOP_M : 0;
-    snprintf(f, sizeof f, "{\"lat\":%.7f,\"lon\":%.7f,\"acc\":%.1f,\"q\":%s,\"sats\":%lu}",
-             gps.location.lat(), gps.location.lng(), acc, qs, (unsigned long)gps.satellites.value());
+    snprintf(f, sizeof f, "{\"lat\":%.7f,\"lon\":%.7f,\"acc\":%.1f,\"q\":%s,\"sats\":%d}",
+             gps.location.lat(), gps.location.lng(), fixAccM(), qs, fixSats());
   }
   snprintf(b, sizeof b, "{\"k\":\"hb\",\"sid\":\"%s\",\"seq\":%lu,\"fix\":%s,\"bat\":%d}",
            sid, (unsigned long)++seq, f, batteryPct());
@@ -135,6 +162,22 @@ void sendStop() {
   snprintf(b, sizeof b, "{\"k\":\"stop\",\"sid\":\"%s\",\"seq\":%lu}", sid, (unsigned long)++seq);
   sendSigned(b);
 }
+
+void sendDrive(int v, int w) {
+  char b[96];
+  snprintf(b, sizeof b, "{\"k\":\"drive\",\"sid\":\"%s\",\"seq\":%lu,\"v\":%d,\"w\":%d}",
+           sid, (unsigned long)++seq, v, w);
+  sendSigned(b);
+}
+
+void sendCmd() {
+  char b[112];
+  snprintf(b, sizeof b, "{\"k\":\"cmd\",\"sid\":\"%s\",\"seq\":%lu,\"cmd\":\"goto\",\"target\":\"next_tee\"}",
+           sid, (unsigned long)++seq);
+  sendSigned(b);
+}
+
+int intOr(JsonVariantConst v) { return v.is<int>() ? v.as<int>() : -1; }
 
 void readReplies() {
   int n;
@@ -152,10 +195,19 @@ void readReplies() {
     if (!strcmp(k, "welcome") && !sid[0] && !strcmp(d["n"] | "", nonce)) {
       strlcpy(sid, d["sid"] | "", sizeof sid);
       seq = 0;
-      lastAck = sessionStart = millis();
+      lastAck = millis();
     } else if (!strcmp(k, "ack")) {
       lastAck = millis();
-      trolley = d["trolley"] | "";
+      strlcpy(pi.trolley, d["trolley"] | "", sizeof pi.trolley);
+      pi.hole = intOr(d["hole"]);
+      pi.next = intOr(d["next"]);
+      pi.cart = intOr(d["cart"]);
+      for (int i = 0; i < 3; i++) pi.yd[i] = intOr(d["yd"][i]);
+    } else if (!strcmp(k, "res")) {
+      lastAck = millis();
+      strlcpy(pi.res, d["msg"] | "", sizeof pi.res);
+      pi.resOk = d["ok"] | false;
+      pi.resAt = millis();
     } else if (!strcmp(k, "rehello")) {
       sid[0] = 0;
     }
@@ -163,12 +215,25 @@ void readReplies() {
 }
 
 void network() {
-  if (!paired || WiFi.status() != WL_CONNECTED) return;
+  if (!isPaired || !wifiUp()) return;
   readReplies();
   if (stopLeft && millis() >= nextStop) {
     sendStop();
     stopLeft--;
     nextStop = millis() + STOP_GAP_MS;
+  }
+  if (!sid[0]) driveV = driveW = 0, nextTeeDue = false;  // nothing moves the cart without a session
+  if ((driveV || driveW) && millis() - lastDrive >= DRIVE_MS) {
+    sendDrive(driveV, driveW);
+    lastDrive = millis();
+  } else if (letGoLeft && millis() - lastDrive >= 50) {
+    sendDrive(0, 0);
+    letGoLeft--;
+    lastDrive = millis();
+  }
+  if (nextTeeDue) {
+    sendCmd();
+    nextTeeDue = false;
   }
   if (millis() - lastSend < SEND_MS) return;
   lastSend = millis();
@@ -193,11 +258,11 @@ void loadPairing() {
   prefs.begin("remote", true);
   ssid = prefs.getString("ssid", "");
   pass = prefs.getString("pass", "");
-  paired = ssid.length() && parseKey(prefs.getString("key", ""), key);
+  isPaired = ssid.length() && parseKey(prefs.getString("key", ""), key);
   prefs.end();
   WiFi.disconnect();
   sid[0] = 0;
-  if (paired) WiFi.begin(ssid.c_str(), pass.c_str());
+  if (isPaired) WiFi.begin(ssid.c_str(), pass.c_str());
 }
 
 void serialCommand() {
@@ -231,10 +296,9 @@ void serialCommand() {
       loadPairing();
       Serial.println("OK unpaired");
     } else if (line == "STATUS") {
-      Serial.printf("paired=%d ssid=%s wifi=%d linked=%d trolley=%s gps_baud=%lu fix=%d sats=%lu bat=%d%%\n",
-                    paired, ssid.c_str(), WiFi.status() == WL_CONNECTED, linked(), trolley.c_str(),
-                    (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), (unsigned long)gps.satellites.value(),
-                    batteryPct());
+      Serial.printf("paired=%d ssid=%s wifi=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%%\n",
+                    isPaired, ssid.c_str(), wifiUp(), linked(), pi.trolley, pi.hole,
+                    (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct());
     } else if (line.length()) {
       Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS");
     }
@@ -268,68 +332,39 @@ bool touchRead(int16_t &x, int16_t &y) {
   return true;
 }
 
-// ---- screen -------------------------------------------------------------------------
-void drawStop(bool down) {
-  gfx->fillRoundRect(SX, SY, SW, SH, 22, down ? C_RED_DARK : C_RED);
-  gfx->setTextColor(C_FG);
-  gfx->setTextSize(6);
-  gfx->setCursor(SX + (SW - 4 * 36) / 2, SY + (SH - 48) / 2);
-  gfx->print("STOP");
+// ---- LVGL: display and touch --------------------------------------------------------------
+void lvFlush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
+  gfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)c, a->x2 - a->x1 + 1, a->y2 - a->y1 + 1);
+  lv_disp_flush_ready(d);
 }
 
-void line(int16_t y, uint16_t dot, const String &text, uint16_t color = C_FG) {
-  gfx->fillRect(10, y, LCD_W - 20, 24, C_BG);
-  if (dot != C_BG) gfx->fillCircle(26, y + 10, 7, dot);
-  gfx->setTextSize(2);
-  gfx->setTextColor(color, C_BG);
-  gfx->setCursor(42, y + 3);
-  gfx->print(text.substring(0, 16));
+void lvTouch(lv_indev_drv_t *, lv_indev_data_t *data) {
+  static int16_t x = 0, y = 0;  // LVGL wants the last point on release too
+  data->state = touchRead(x, y) ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+  data->point.x = x;
+  data->point.y = y;
 }
 
-void drawStatus() {
-  if (!paired) line(28, C_AMBER, "Not paired");
-  else if (WiFi.status() != WL_CONNECTED) line(28, C_RED, "No hotspot");
-  else if (linked()) line(28, C_GREEN, "Linked");
-  else line(28, C_AMBER, "Finding cart");
-
-  if (fixFresh()) {
-    char s[24];
-    float acc = gps.hdop.isValid() ? gps.hdop.hdop() * ACC_PER_HDOP_M : 0;
-    snprintf(s, sizeof s, "%lu sats +-%.0fm", (unsigned long)gps.satellites.value(), acc);
-    line(58, C_GREEN, s);
-  } else {
-    line(58, gps.passedChecksum() ? C_AMBER : C_RED, gps.passedChecksum() ? "No GPS fix" : "No GPS data");
-  }
-
-  String t;
-  if (stopPressed && millis() - stopPressed < 15000)
-    t = trolley == "stopped" ? "Trolley stopped" : trolley == "none" ? "No trolley" : "STOP sent";
-  else if (linked() && trolley.length() && trolley != "none")
-    t = "Trolley " + trolley;
-  line(88, C_BG, t, C_MUTED);
-  line(118, C_BG, "Battery " + String(batteryPct()) + "%", C_MUTED);
-}
-
-void touch() {
-  int16_t x, y;
-  bool now = touchRead(x, y);
-  bool onStop = now && x >= SX && x < SX + SW && y >= SY && y < SY + SH;
-  if (onStop && !touching) {  // act on touch-down: no waiting for release
-    stopLeft = STOP_COPIES;
-    nextStop = 0;
-    stopPressed = millis();
-    drawStop(true);
-  } else if (!now && touching) {
-    drawStop(false);
-  }
-  touching = now && (onStop || touching);
+void lvBegin() {
+  static lv_disp_draw_buf_t db;
+  static lv_color_t buf[LCD_W * LV_ROWS];
+  static lv_disp_drv_t dd;
+  static lv_indev_drv_t id;
+  lv_init();
+  lv_disp_draw_buf_init(&db, buf, NULL, LCD_W * LV_ROWS);
+  lv_disp_drv_init(&dd);
+  dd.hor_res = LCD_W, dd.ver_res = LCD_H, dd.flush_cb = lvFlush, dd.draw_buf = &db;
+  lv_disp_drv_register(&dd);
+  lv_indev_drv_init(&id);
+  id.type = LV_INDEV_TYPE_POINTER, id.read_cb = lvTouch;
+  lv_indev_drv_register(&id);
 }
 
 void powerKey() {
   if (digitalRead(PWR_KEY) == LOW) {
     if (!pwrDown) pwrDown = millis();
     if (millis() - pwrDown > POWER_HOLD_MS) {
-      gfx->fillScreen(C_BG);
+      gfx->fillScreen(0);
       digitalWrite(LCD_BL, LOW);
       digitalWrite(SYS_EN, LOW);  // cuts battery power; on USB it just stays dark
       while (digitalRead(PWR_KEY) == LOW) delay(10);
@@ -350,15 +385,12 @@ void setup() {
   baudSince = millis();
 
   gfx->begin();
-  gfx->fillScreen(C_BG);
+  touchBegin();
+  lvBegin();
+  uiBegin();
+  lv_timer_handler();  // draw before the backlight comes on
   pinMode(LCD_BL, OUTPUT);
   digitalWrite(LCD_BL, HIGH);
-  gfx->setTextSize(1);
-  gfx->setTextColor(C_MUTED);
-  gfx->setCursor(86, 10);
-  gfx->print("CART REMOTE");
-  drawStop(false);
-  touchBegin();
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // light sleep delays replies by up to a beacon interval
@@ -368,18 +400,17 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t lastTouch = 0, lastDraw = 0;
+  static uint32_t lastTick = millis(), lastUi = 0;
   serialCommand();
   readGps();
-  if (millis() - lastTouch >= 20) {
-    lastTouch = millis();
-    touch();
-  }
+  lv_tick_inc(millis() - lastTick);
+  lastTick = millis();
+  lv_timer_handler();  // reads touch (every 30 ms) and redraws what changed
   network();
   powerKey();
-  if (millis() - lastDraw >= 500) {
-    lastDraw = millis();
-    drawStatus();
+  if (millis() - lastUi >= UI_MS) {
+    lastUi = millis();
+    uiTick();
   }
   delay(2);
 }

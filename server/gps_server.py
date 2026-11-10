@@ -30,6 +30,8 @@ Trolley API (only when a trolley is configured; see trolley.py):
     POST /api/trolley/heartbeat  the screen is alive; the trolley stops without it
 Handheld remote (see remote.py):
     GET  /api/remote             link state, last seen, the remote's fix and battery
+    POST /api/screen             {"hole": n}: the hole the screen shows (the remote's
+                                 yardages and "next tee" use it)
 Course, player and scorecard API (saved under --log-dir; see store.py):
     GET  /api/courses            installed courses, which one is showing, hidden ones
     POST /api/courses/hidden     {"courses": [id, ...]}: take those off the course list
@@ -72,8 +74,10 @@ _lock = threading.Lock()
 _trolley = {"gate": None}
 _review = {"lib": None}
 _remote = {"link": None}
+_screen = {"hole": None, "t": 0.0}   # hole on the screen, for the remote
+SCREEN_STALE_S = 30
 _course = {"id": coursedir.DEFAULT}
-_state = {"store": None, "courses": []}  # Store, and coursedir.summary() of each installed course
+_state = {"store": None, "courses": [], "course": None}  # Store, coursedir.summary() of each installed course, the course showing
 
 
 def load_course():
@@ -300,7 +304,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not ((route in ("/api/trolley/cmd", "/api/trolley/heartbeat") and gate)
                 or (route in ("/api/routes/review", "/api/routes/export") and lib)
                 or route in ("/api/course", "/api/courses/hidden", "/api/player", "/api/round",
-                             "/api/round/finish", "/api/bag")):
+                             "/api/round/finish", "/api/bag", "/api/screen")):
             return self.send_error(404)
         # Custom header + JSON type: a cross-site form or fetch can't send these
         # without a CORS preflight, which this server never approves.
@@ -332,6 +336,8 @@ class Handler(SimpleHTTPRequestHandler):
             ok, msg = store.finish_round(body.get("save", True) is not False)
         elif route == "/api/bag":
             ok, msg = store.save_bag(body)
+        elif route == "/api/screen":
+            ok, msg = set_screen_hole(body.get("hole"))
         elif route == "/api/trolley/heartbeat":
             gate.heartbeat()
             ok, msg = True, "ok"
@@ -376,6 +382,20 @@ def switch_course(cid):
     return True, "Switching course."
 
 
+def set_screen_hole(no):
+    if no not in [h["no"] for h in _state["course"]["holes"]]:
+        return False, "Unknown hole."
+    _screen.update(hole=no, t=time.time())
+    return True, "ok"
+
+
+def screen_hole():
+    """The hole the screen shows (dict), or None if it hasn't said lately."""
+    if time.time() - _screen["t"] > SCREEN_STALE_S:
+        return None
+    return next((h for h in _state["course"]["holes"] if h["no"] == _screen["hole"]), None)
+
+
 def start_remote(args):
     """The handheld remote's listener. Always on: it waits quietly until
     pi/hotspot.sh has written the pairing key and brought the hotspot up."""
@@ -388,11 +408,36 @@ def start_remote(args):
         gate = _trolley["gate"]
         return gate.status()["state"] if gate else "none"
 
+    def drive(v, w):
+        gate = _trolley["gate"]
+        if gate:
+            gate.drive(v, w, by="remote")
+
+    def next_tee():
+        gate, h = _trolley["gate"], screen_hole()
+        if not gate:
+            return False, "No trolley."
+        if not h:
+            return False, "The cart screen isn't showing a hole."
+        return gate.command({"cmd": "goto", "target": "next_tee", "hole": h["no"]}, by="remote")
+
+    def info(fix):
+        """Ack extras: the screen's hole, the next one, yardages from the remote."""
+        h, holes = screen_hole(), _state["course"]["holes"]
+        if not h:
+            return {"hole": None, "next": None, "yd": None, "cart": None}
+        nxt = holes[(holes.index(h) + 1) % len(holes)]["no"]
+        cart = _get_fix()
+        return {"hole": h["no"], "next": nxt,
+                "yd": remote.green_yards((fix["lat"], fix["lon"]), h) if fix else None,
+                "cart": remote.yards_between(fix, cart) if fix and cart and time.time() - cart["t"] < 10 else None}
+
     key = remote.mock_key() if args.mock_remote else None
     bind = args.remote_bind or ("127.0.0.1" if args.mock_remote else remote.HOTSPOT_IP)
     _remote["link"] = remote.RemoteLink(os.path.join(args.log_dir, remote.KEY_FILE), bind,
                                         on_stop=stop, trolley_state=trolley_state,
-                                        any_source=args.mock_remote, key=key)
+                                        any_source=args.mock_remote, key=key,
+                                        on_drive=drive, on_next_tee=next_tee, info=info)
     if args.mock_remote:
         remote.MockRemote(key, remote.PORT, _get_fix)
 
@@ -428,6 +473,7 @@ def main():
     if not os.path.isfile(coursedir.path(args.course, "app", "course.js")):
         ap.error(f"no course.js for course {args.course!r} in {coursedir.base(args.course)}")
     _course["id"] = args.course
+    _state["course"] = load_course()
 
     target = (lambda: sim_reader(args.sim_rate, args.sim_course)) if args.sim else (lambda: gpsd_reader(args.gpsd_host, args.gpsd_port))
     threading.Thread(target=target, daemon=True).start()

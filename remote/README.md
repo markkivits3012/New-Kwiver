@@ -11,8 +11,11 @@ follow the golfer (not built yet; see [PROTOCOL.md](PROTOCOL.md)).
 | GPS | Beitian **BK-880**: u-blox chip (M10 on current units, M8 on older), NMEA over a 3.3 V UART |
 | Link | Wi-Fi to the Pi's own hotspot (`pi/hotspot.sh`), UDP, signed with a pairing key |
 
-The firmware is Arduino C++ built with PlatformIO, in [`src/main.cpp`](src/main.cpp);
-the pins are in [`src/board.h`](src/board.h).
+The firmware is Arduino C++ built with PlatformIO. [`src/main.cpp`](src/main.cpp)
+has the GPS, the link and the pairing; [`src/ui.cpp`](src/ui.cpp) has the screens,
+drawn with [LVGL](https://lvgl.io) 8.3 (anti-aliased fonts, gradients, shadows;
+settings in [`include/lv_conf.h`](include/lv_conf.h)); the pins are in
+[`src/board.h`](src/board.h).
 
 ## Wiring the GPS
 
@@ -100,15 +103,47 @@ then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
 ## Using it
 
-- **Top line:** *Linked* (green) talks to the cart; *Finding cart* is on the
-  hotspot but not answered yet; *No hotspot* can't see the cart's Wi-Fi;
-  *Not paired*.
-- **GPS line:** satellites used and a rough accuracy, or *No GPS fix* (data
-  but no fix yet: give it open sky) or *No GPS data* (check the wiring).
-- **STOP:** acts the moment you touch it. Shows *STOP sent*, then
-  *Trolley stopped* once the cart confirms. It works whether or not the
-  trolley was told to move from the screen.
+![The remote's screens: Home, Control, GPS, Next tee, Follow](screens.png)
+
+(Drawn on a PC by the firmware's own screen code, pixel for pixel; the
+screen's rounded corners are approximate.)
+
+- **Top line, on every screen:** *Linked* (green) talks to the cart; *Finding
+  cart* is on the hotspot but not answered yet; *No hotspot* can't see the
+  cart's Wi-Fi; *Not paired*. Then the remote's battery.
+- **STOP** is on every screen and acts the moment you touch it. The line under
+  the tiles shows *STOP sent*, then *Cart stopped* once the cart confirms.
+- **Home** is four tiles with STOP across the middle. Tap a tile and let go:
+  - **Control:** drive the cart by hand. Hold an arrow: forward, back (slower),
+    turn left, turn right. It moves only while your finger is on an arrow, and
+    stops within about half a second of letting go, sliding off the arrow, or
+    losing the link. The arrows are grey while the remote isn't linked.
+  - **GPS:** yards from where you're standing to the front, center and back of
+    the green the cart's screen is showing, how far you are from the cart, and
+    your GPS (satellites and a rough accuracy, *No GPS fix* or *No GPS data*).
+    The GPS tile shows the center yards too.
+  - **Next tee:** asks *Send cart to the HOLE 7 TEE?*; **GO** sends it, **CANCEL**
+    (or 8 s without an answer) doesn't. The cart's answer shows for a few
+    seconds. The hole is the one after the hole on the cart's screen.
+  - **Follow:** greyed out; not built yet.
 - **PWR key:** hold 2 s to switch off (on battery).
+
+## Changing the screens
+
+Edit [`src/ui.cpp`](src/ui.cpp), then draw it on the PC without flashing:
+
+```bash
+python -m pip install ziglang
+```
+
+```bash
+python remote/sim/render.py
+```
+
+It compiles `ui.cpp` and LVGL for the PC (with stand-in GPS and link values:
+linked, hole 6, 152 yd) and writes [`screens.png`](screens.png). It needs
+LVGL downloaded once (`pio pkg install` in `remote/`, or any `pio run`). The
+first run takes a minute; after that, a few seconds.
 
 ## Testing without the hardware
 
@@ -119,10 +154,13 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --mock-remote
 ```
 
 Open http://127.0.0.1:8080, then **Settings**: the Remote control card shows
-*Mock (testing)* with a position walking beside the cart.
+*Mock (testing)* with a position walking beside the cart. The mock only sends
+heartbeats; drive and next tee were tested with a scripted client against the
+mock trolley.
 
 ## What's only checked on real hardware
 
 The firmware compiles, but the screen, touch, GPS wiring, battery reading, the
 hotspot and the link over the air have only been tested in the PC simulator so
-far (the Pi side's protocol code is the same either way).
+far (the Pi side's protocol code is the same either way). Driving by hand has
+only moved the mock trolley.

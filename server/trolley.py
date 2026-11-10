@@ -12,8 +12,13 @@ The gate is the only way a command reaches a trolley. It:
     faster than once a second,
   - writes every command, accepted or refused, to an audit log.
 
-A real trolley backend (ROS, later) needs the same four methods as
-MockTrolley: status(), goto(lat, lon, label, route), stop(why), heartbeat().
+Hold-to-drive from the handheld remote (drive()) skips the goal checks: the
+golfer steers by eye. The backend stops it within DRIVE_TIMEOUT_S of the last
+drive command, and refuses to drive into keep-out ground.
+
+A real trolley backend (ROS, later) needs the same five methods as
+MockTrolley: status(), goto(lat, lon, label, route), stop(why), heartbeat(),
+drive(v, w).
 """
 import datetime
 import json
@@ -128,6 +133,15 @@ class TrolleyGate:
         self._audit(entry)
         return ok, msg
 
+    def drive(self, v, w, by="remote"):
+        """v: -1 back .. 1 forward, w: -1 left .. 1 right; 0, 0 = let go. Logged
+        once when manual driving starts, not for every repeat."""
+        before = self.t.status()
+        if (v or w) and before["state"] != "manual":
+            self._audit({"by": by, "cmd": "drive", "trolley": [before["lat"], before["lon"]],
+                         "state_before": before["state"], "ok": True, "msg": "Manual driving"})
+        self.t.drive(v, w)
+
     def heartbeat(self):
         self.t.heartbeat()
 
@@ -153,6 +167,9 @@ class MockTrolley:
     and stops itself if the screen's heartbeat stops while it's moving."""
     SPEED_MS = 1.4
     HEARTBEAT_TIMEOUT_S = 3.0
+    DRIVE_TIMEOUT_S = 0.6        # remote sends every 0.2 s while an arrow is held
+    DRIVE_SPEED = 0.7            # of SPEED_MS: slower when steered by hand
+    TURN_DPS = 45.0
 
     def __init__(self, keepout, start, speedup=1.0):
         self.k = keepout
@@ -164,6 +181,7 @@ class MockTrolley:
         self.goal, self.label, self.path = None, None, []
         self.battery = 100.0
         self.last_hb = 0.0
+        self.vw, self.last_drive = (0.0, 0.0), 0.0
         threading.Thread(target=self._run, daemon=True).start()
 
     def status(self):
@@ -198,6 +216,16 @@ class MockTrolley:
         with self.lock:
             self.last_hb = time.time()
 
+    def drive(self, v, w):
+        with self.lock:
+            if not (v or w):
+                if self.state == "manual":
+                    self.state, self.msg = "idle", "Ready"
+                return
+            self.goal, self.label, self.path = None, None, []  # hand control beats a planned move
+            self.state, self.msg = "manual", "Driven from the remote"
+            self.vw, self.last_drive = (v, w), time.time()
+
     def _halt(self, why):
         self.goal, self.label, self.path = None, None, []
         self.state, self.msg = "stopped", why
@@ -207,6 +235,9 @@ class MockTrolley:
         while True:
             time.sleep(dt)
             with self.lock:
+                if self.state == "manual":
+                    self._steer(dt)
+                    continue
                 if self.state != "driving":
                     continue
                 if time.time() - self.last_hb > self.HEARTBEAT_TIMEOUT_S:
@@ -229,3 +260,19 @@ class MockTrolley:
                 if not self.path:
                     self.state, self.msg = "idle", f"Arrived at {self.label}"
                     self.goal, self.label = None, None
+
+    def _steer(self, dt):
+        if time.time() - self.last_drive > self.DRIVE_TIMEOUT_S:
+            return self._halt("Stopped: lost contact with the remote")
+        v, w = self.vw
+        self.heading = (self.heading + w * self.TURN_DPS * dt * self.speedup) % 360
+        step = v * self.SPEED_MS * self.DRIVE_SPEED * self.speedup * dt * (0.5 if v < 0 else 1)
+        if not step:
+            return
+        a, h = self.k.xy(self.pos), math.radians(self.heading)
+        nxt = self.k.latlon((a[0] + math.sin(h) * step, a[1] + math.cos(h) * step))
+        ok, why = self.k.check(nxt)
+        if not ok and self.k.check(self.pos)[0]:  # already in keep-out ground: let it drive out
+            return self._halt(f"Stopped: {why} ahead")
+        self.pos = nxt
+        self.battery = max(0.0, self.battery - 0.0015 * dt * self.speedup)

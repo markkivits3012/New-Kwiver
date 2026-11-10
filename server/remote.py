@@ -2,10 +2,12 @@
 remote for testing on a PC. The wire format and the session rules are in
 remote/PROTOCOL.md; keep the two in step.
 
-The remote sends a signed heartbeat with its GPS fix every second, and STOP.
-The listener checks every datagram against the pairing key (remote.key in the
-state folder, made by pi/hotspot.sh), keeps the newest status for the
-Settings screen, and passes STOP to the trolley gate.
+The remote sends a signed heartbeat with its GPS fix every second, STOP,
+hold-to-drive commands and "go to the next tee". The listener checks every
+datagram against the pairing key (remote.key in the state folder, made by
+pi/hotspot.sh), keeps the newest status for the Settings screen, passes STOP,
+drive and next-tee to the trolley gate, and answers each heartbeat with the
+yardages for the hole on the cart's screen.
 """
 import hashlib
 import hmac
@@ -25,6 +27,8 @@ LINK_TIMEOUT_S = 3.0              # same as the trolley's screen heartbeat
 MAX_PENDING = 4
 MAX_JSON = 400
 KEY_FILE = "remote.key"
+MAX_MSG = 60                      # longest reply text the remote can show
+YD = 1.09361
 
 
 def sign(key, obj):
@@ -71,13 +75,51 @@ def clean_fix(f):
             "sats": sats if _num(sats, 0, 99) else None}
 
 
+def _xy(p, o):
+    """Metres east/north of o: flat is fine across one hole."""
+    return ((p[1] - o[1]) * 111320 * math.cos(math.radians(o[0])), (p[0] - o[0]) * 110540)
+
+
+def green_yards(at, hole):
+    """[front, center, back] yards from at (lat, lon) to hole's green. Front and
+    back are where the line from at through the pin crosses the green's edge
+    (as greenDepth() in app.js); None without a green outline."""
+    c = _xy(hole["pin"], at)
+    center = round(math.hypot(*c) * YD)
+    ts = []
+    g = [_xy(q, at) for q in hole.get("green") or []]
+    for a, b in zip(g, g[1:] + g[:1]):
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        den = c[0] * ey - c[1] * ex
+        if abs(den) < 1e-9:
+            continue
+        t = (a[0] * ey - a[1] * ex) / den
+        u = (a[0] * c[1] - a[1] * c[0]) / den
+        if 0 <= u <= 1 and t >= 0:
+            ts.append(t)
+    if not ts:
+        return [None, center, None]
+    return [round(min(ts) * center), center, round(max(ts) * center)]
+
+
+def yards_between(a, b):
+    return round(math.hypot(*_xy((b["lat"], b["lon"]), (a["lat"], a["lon"]))) * YD)
+
+
 class RemoteLink:
-    """Listens for the remote. status() is what the Settings card shows."""
+    """Listens for the remote. status() is what the Settings card shows.
+
+    Hooks: on_stop(); on_drive(v, w); on_next_tee() -> (ok, msg);
+    trolley_state() -> "none"/"idle"/...; info(fix) -> extra ack fields
+    (hole, next, yd, cart: see PROTOCOL.md)."""
 
     def __init__(self, key_path, bind=HOTSPOT_IP, port=PORT, on_stop=None, trolley_state=None,
-                 any_source=False, key=None):
+                 any_source=False, key=None, on_drive=None, on_next_tee=None, info=None):
         self.key_path, self.bind, self.port = key_path, bind, port
         self.on_stop = on_stop or (lambda: None)
+        self.on_drive = on_drive or (lambda v, w: None)
+        self.on_next_tee = on_next_tee or (lambda: (False, "No trolley."))
+        self.info = info or (lambda fix: {})
         self.trolley_state = trolley_state or (lambda: "none")
         self.any_source = any_source      # the PC mock talks over 127.0.0.1
         self.fixed_key = key
@@ -151,24 +193,37 @@ class RemoteLink:
             with self.lock:
                 self.pending = (self.pending + [sid])[-MAX_PENDING:]
             return {"k": "welcome", "n": n, "sid": sid}
-        if k == "hb":
-            sid, seq = msg.get("sid"), msg.get("seq")
-            if not _num(seq, 1, 2 ** 53):
-                return None
-            with self.lock:
-                if sid in self.pending:
-                    self.sid, self.last_seq, self.pending = sid, 0, []
-                if sid != self.sid:
-                    return {"k": "rehello"}
-                if seq <= self.last_seq:
-                    return None  # replayed or out of order
-                self.last_seq = seq
+        if k not in ("hb", "drive", "cmd"):
+            return None
+        # the rest moves the cart or proves the link: only in a live session, in order
+        sid, seq = msg.get("sid"), msg.get("seq")
+        if not _num(seq, 1, 2 ** 53):
+            return None
+        with self.lock:
+            if sid in self.pending:
+                self.sid, self.last_seq, self.pending = sid, 0, []
+            if sid != self.sid:
+                return {"k": "rehello"}
+            if seq <= self.last_seq:
+                return None  # replayed or out of order
+            self.last_seq = seq
+            self.st.update(state="linked", seen=time.time(), addr=addr[0])
+            if k == "hb":
                 bat = msg.get("bat")
-                self.st.update(state="linked", seen=time.time(), addr=addr[0],
-                               fix=clean_fix(msg.get("fix")),
+                self.st.update(fix=clean_fix(msg.get("fix")),
                                bat=round(bat) if _num(bat, 0, 100) else None)
-            return {"k": "ack", "seq": seq, "trolley": self.trolley_state()}
-        return None
+            fix = self.st["fix"]
+        if k == "drive":
+            v, w = msg.get("v"), msg.get("w")
+            if not (_num(v, -1, 1) and _num(w, -1, 1)):
+                return None
+            self.on_drive(v, w)
+        elif k == "cmd":
+            if msg.get("cmd") != "goto" or msg.get("target") != "next_tee":
+                return {"k": "res", "seq": seq, "ok": False, "msg": "Unknown command."}
+            ok, text = self.on_next_tee()
+            return {"k": "res", "seq": seq, "ok": ok, "msg": str(text)[:MAX_MSG]}
+        return {"k": "ack", "seq": seq, "trolley": self.trolley_state(), **self.info(fix)}
 
 
 class MockRemote:

@@ -1,8 +1,9 @@
 # Handheld remote ↔ Pi protocol
 
 The handheld remote (ESP32-S3 with a 1.69" touch screen and a Beitian BK-880
-GPS) tells the cart's Pi where the golfer is and lets them stop the trolley.
-Version 1, as built by `remote/src/main.cpp` and `server/remote.py`.
+GPS) tells the cart's Pi where the golfer is, and lets them stop the trolley,
+drive it by hand and send it to the next tee. Version 1, as built by
+`remote/src/main.cpp` and `server/remote.py`.
 
 ## Network
 
@@ -39,6 +40,8 @@ Every message has `"k"` (kind). Remote → Pi:
 | `hello` | every second until welcomed | `n`: 8 hex chars, random each time |
 | `hb` | every second once welcomed | `sid`, `seq`, `fix`, `bat` |
 | `stop` | STOP pressed: 5 copies, 100 ms apart | `sid` (if any), `seq` |
+| `drive` | every 200 ms while an arrow is held; `0, 0` twice on letting go | `sid`, `seq`, `v`, `w` |
+| `cmd` | GO on the "Send cart to the hole N tee?" screen | `sid`, `seq`, `cmd`: `goto`, `target`: `next_tee` |
 
 - `hb` is the heartbeat **and** the position report, so a position can never
   arrive without proof the link is alive.
@@ -52,14 +55,28 @@ Every message has `"k"` (kind). Remote → Pi:
   - `sats`: satellites used.
 - `bat`: remote battery, 0 to 100 percent, or `null` on USB power without a
   battery.
+- `v`: 1 forward, -1 back (at half speed), 0 none. `w`: -1 turn left, 1 turn
+  right, 0 none. Any number from -1 to 1 is accepted.
+- `cmd` has only `goto` / `next_tee` for now: the tee after the hole the cart's
+  screen is showing (the screen posts it to `/api/screen` every 2 s). It goes
+  through the same trolley gate and audit log as the screen's own Next tee.
 
 Pi → remote:
 
 | k | Reply to | Fields |
 |---|---|---|
 | `welcome` | `hello` | `n` (echoed), `sid`: 16 hex chars |
-| `ack` | `hb`, `stop` | `seq` (echoed), `trolley`: `none`, `idle`, `driving` or `stopped` |
-| `rehello` | `hb` with an unknown `sid` | (nothing) |
+| `ack` | `hb`, `drive`, `stop` | `seq` (echoed), `trolley`: `none`, `idle`, `driving`, `manual` or `stopped`; and on `hb`/`drive` also `hole`, `next`, `yd`, `cart` |
+| `res` | `cmd` | `seq` (echoed), `ok`, `msg`: the gate's answer, at most 60 characters |
+| `rehello` | `hb`, `drive` or `cmd` with an unknown `sid` | (nothing) |
+
+The `ack` extras, all `null` when the cart's screen hasn't said which hole it
+shows in the last 30 s:
+
+- `hole`: that hole's number; `next`: the hole after it (what Next tee goes to).
+- `yd`: `[front, center, back]` yards from the remote's last fix to that green
+  (front and back are `null` without a green outline), or `null` without a fix.
+- `cart`: yards from the remote to the cart's own GPS fix.
 
 ## Sessions and replay
 
@@ -71,7 +88,7 @@ alive after the real remote has died. So:
    four newest unused `sid`s pending.
 3. The remote checks the MAC and that `n` is its own, then sends `hb`s
    with that `sid` and `seq` 1, 2, 3, ...
-4. The Pi accepts an `hb` only if its `sid` is the active session's and its
+4. The Pi accepts an `hb`, `drive` or `cmd` only if its `sid` is the active session's and its
    `seq` is higher than the last one, or its `sid` is pending (that session
    then becomes the active one and the others are dropped).
 5. A `sid` the Pi doesn't know (it restarted, or the session was replaced) gets
@@ -98,6 +115,18 @@ fresh `seq`: stopping is always safe, so a replayed `stop` can do no harm.
 - The Pi stops the trolley (`TrolleyGate.command`, logged in
   `trolley-commands.jsonl` as from the remote) and answers each with `ack`.
 - The remote shows "STOP sent" until an `ack` says `stopped`, then "Stopped".
+
+## Driving by hand
+
+- The trolley moves only while `drive` messages keep coming: the backend stops
+  it **0.6 s** after the last one (`MockTrolley.DRIVE_TIMEOUT_S`), so a frozen
+  remote, a lost link or a dropped "let go" all end in a stop.
+- Speed is capped at 70 % of the trolley's walking pace (half that in reverse).
+- It won't drive into keep-out ground (greens, tees, bunkers, water, off the
+  course), but it may drive out of it.
+- A planned move (Next tee from the screen or the remote) is cancelled by a
+  `drive`; manual driving is cancelled by STOP or a new planned move.
+- The audit log gets one line when manual driving starts, not one per message.
 
 ## For follow-me (not built yet)
 

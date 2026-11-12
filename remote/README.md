@@ -101,6 +101,13 @@ To pair with a new key (a lost remote): on the Pi,
 `sudo rm /var/lib/golf-map/remote.key && sudo bash tashua-golf-map/pi/hotspot.sh <stick>`,
 then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
+**Stuck on *No hotspot*:** on the serial monitor, `SCAN` lists the networks the
+remote can see (the cart's should be there, `enc=7` is WPA2/WPA3), and `STATUS`
+ends `why=` with the last reason it was turned away: `201` can't find the
+network, `202`, `15` or `204` wrong password. A wrong password means the remote
+was paired with an older one: run `sudo bash tashua-golf-map/pi/hotspot.sh` on
+the Pi and send the remote the `PAIR` line it prints.
+
 ## Using it
 
 ![The remote's screens: Home, Score, GPS, Next tee, Follow](screens.png)

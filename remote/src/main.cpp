@@ -4,7 +4,8 @@
 // rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
-// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS.
+// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS,
+// SCAN (the Wi-Fi networks it can see).
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
@@ -56,6 +57,7 @@ bool nextTeeDue = false;
 int scoreHole = 0, scoreStrokes = 0;  // a score to send; 0 = none
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
 uint32_t pwrDown = 0, wifiTry = 0;
+int wifiWhy = 0;  // last Wi-Fi drop (esp_wifi_types.h): 15/204 wrong password, 201 network not found
 
 uint32_t nowMs() { return millis(); }
 
@@ -303,11 +305,19 @@ void serialCommand() {
       loadPairing();
       Serial.println("OK unpaired");
     } else if (line == "STATUS") {
-      Serial.printf("paired=%d ssid=%s wifi=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%%\n",
-                    isPaired, ssid.c_str(), wifiUp(), linked(), pi.trolley, pi.hole,
+      Serial.printf("paired=%d ssid=%s wifi=%d why=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%%\n",
+                    isPaired, ssid.c_str(), wifiUp(), wifiWhy, linked(), pi.trolley, pi.hole,
                     (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct());
+    } else if (line == "SCAN") {
+      WiFi.disconnect();  // a join in progress makes the scan fail; keepWifi() joins again after
+      int n = WiFi.scanNetworks();
+      for (int i = 0; i < n; i++)
+        Serial.printf("%s ch=%d rssi=%d enc=%d\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i),
+                      (int)WiFi.encryptionType(i));
+      Serial.printf("OK %d networks\n", n < 0 ? 0 : n);
+      WiFi.scanDelete();
     } else if (line.length()) {
-      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS");
+      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN");
     }
     line = "";
   }
@@ -402,6 +412,8 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // light sleep delays replies by up to a beacon interval
   WiFi.setAutoReconnect(true);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { wifiWhy = info.wifi_sta_disconnected.reason; },
+               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   udp.begin(PI_PORT);
   loadPairing();
 }

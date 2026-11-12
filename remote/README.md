@@ -128,7 +128,7 @@ screen's rounded corners are approximate.)
   let go:
   - **Score** (scorecard and pencil): the round on the cart's screen, opening
     on the hole it shows. Swipe **up** for one more stroke, **down** for one
-    less; swipe **left** for the hole before, **right** for the hole after. A
+    less; swipe **left** for the next hole, **right** for the hole before. A
     hole with no score shows its par in grey: tap to enter par, or swipe from
     there. The number turns green under par, amber for a bogey, red above.
     Scores go to the cart's screen, which saves them in the round as if

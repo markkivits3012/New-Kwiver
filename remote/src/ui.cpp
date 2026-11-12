@@ -1,7 +1,7 @@
 // The remote's screens, drawn with LVGL on the 240x280 LCD:
 //   Home     four icon tiles (Score, Follow, GPS, Next tee) round an octagonal STOP
 //   Score    the cart screen's scorecard: swipe up/down to change the score,
-//            left for the hole before, right for the hole after
+//            left for the next hole, right for the hole before
 //   GPS      front/center/back yards to the green on the cart's screen, and to the cart
 //   Next tee asks "Send the cart to hole N tee?" before anything moves
 //   Follow   not built yet
@@ -434,8 +434,8 @@ static void onScoreSwipe(lv_event_t *) {
   if (!n) return;
   int v = scoreOf(sIdx), p = parOf(sIdx) ? parOf(sIdx) : 4;
   switch (lv_indev_get_gesture_dir(lv_indev_get_act())) {
-    case LV_DIR_LEFT: if (sIdx > 0) sIdx--; break;
-    case LV_DIR_RIGHT: if (sIdx < n - 1) sIdx++; break;
+    case LV_DIR_LEFT: if (sIdx < n - 1) sIdx++; break;  // like turning a page: the next hole comes in from the right
+    case LV_DIR_RIGHT: if (sIdx > 0) sIdx--; break;
     case LV_DIR_TOP: setScore(sIdx, (v ? v : p) + 1); break;
     case LV_DIR_BOTTOM: setScore(sIdx, (v ? v : p) - 1); break;
     default: return;

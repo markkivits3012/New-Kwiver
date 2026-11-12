@@ -587,7 +587,7 @@ static void refreshStatus() {
   const char *word;
   uint32_t c;
   if (!paired()) word = "Not paired", c = AMBER;
-  else if (!wifiUp()) word = "No hotspot", c = RED;
+  else if (!wifiUp()) word = "No cart", c = RED;  // the Pi hasn't joined the remote's Wi-Fi
   else if (linked()) word = "Linked", c = GREEN;
   else word = "Finding cart", c = AMBER;
   uint32_t nc;

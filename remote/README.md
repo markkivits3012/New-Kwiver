@@ -9,7 +9,7 @@ follow the golfer (not built yet; see [PROTOCOL.md](PROTOCOL.md)).
 |---|---|
 | Board | Waveshare **ESP32-S3-Touch-LCD-1.69**: ESP32-S3, 240×280 ST7789V2 LCD, CST816T touch, LiPo charger |
 | GPS | Beitian **BK-880**: u-blox chip (M10 on current units, M8 on older), NMEA over a 3.3 V UART |
-| Link | Wi-Fi to the Pi's own hotspot (`pi/hotspot.sh`), UDP, signed with a pairing key |
+| Link | The remote's own Wi-Fi network, which the Pi joins (`pi/hotspot.sh`); UDP, signed with a pairing key |
 
 The firmware is Arduino C++ built with PlatformIO. [`src/main.cpp`](src/main.cpp)
 has the GPS, the link and the pairing; [`src/ui.cpp`](src/ui.cpp) has the screens,
@@ -58,8 +58,8 @@ at 9600. Put the GPS where it sees the sky, not under the screen or a hand.
 
 ## Pairing
 
-The Pi makes the hotspot, its password and a pairing key; the remote needs all
-three. Only a remote with the key can talk to the cart: anything else is
+The Pi makes a network name, a password and a pairing key; the remote runs a
+Wi-Fi network with that name and password, and the Pi joins it. Only a remote with the key can talk to the cart: anything else is
 ignored, so nobody else can stop the trolley, fake your position or (later)
 make the cart follow them.
 
@@ -69,16 +69,18 @@ make the cart follow them.
    sudo bash tashua-golf-map/pi/hotspot.sh /media/fampi/7CC9-3CC7
    ```
 
-   It starts the hotspot (also at every boot) and writes one line to
-   `golfmap-remote.txt` on the stick:
+   It sets the Pi up to join the remote's network whenever it's in range (a
+   timer checks every 20 s) and writes one line to `golfmap-remote.txt` on the
+   stick:
 
    ```
    PAIR golfmap-ab12 <password> <32-character key>
    ```
 
    Re-running it keeps the same network, password and key, so a paired remote
-   stays paired. While the hotspot is on, the Pi can't join your home Wi-Fi;
-   `sudo bash pi/hotspot.sh off` turns it off.
+   stays paired. With the remote off, the Pi keeps any other Wi-Fi it's on
+   (home, office); while it's on the remote's network it has no other Wi-Fi.
+   `sudo bash pi/hotspot.sh off` stops it joining the remote.
 
 2. **On the PC**, with the remote plugged in by USB:
 
@@ -101,12 +103,13 @@ To pair with a new key (a lost remote): on the Pi,
 `sudo rm /var/lib/golf-map/remote.key && sudo bash tashua-golf-map/pi/hotspot.sh <stick>`,
 then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
-**Stuck on *No hotspot*:** on the serial monitor, `SCAN` lists the networks the
-remote can see (the cart's should be there, `enc=7` is WPA2/WPA3), and `STATUS`
-ends `why=` with the last reason it was turned away: `201` can't find the
-network, `202`, `15` or `204` wrong password. A wrong password means the remote
-was paired with an older one: run `sudo bash tashua-golf-map/pi/hotspot.sh` on
-the Pi and send the remote the `PAIR` line it prints.
+**Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it
+20 s after switching the remote on. `STATUS` on the serial monitor shows
+`pi_joined=`. On the Pi, `nmcli connection show --active` should list
+`golfmap-remote`, and `nmcli device wifi list` should show the remote's network
+on channel 11. If it's listed but the Pi won't join, the remote has a different
+password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send the remote the
+`PAIR` line it prints.
 
 ## Using it
 
@@ -116,8 +119,8 @@ the Pi and send the remote the `PAIR` line it prints.
 screen's rounded corners are approximate.)
 
 - **Top line, on every screen:** *Linked* (green) talks to the cart; *Finding
-  cart* is on the hotspot but not answered yet; *No hotspot* can't see the
-  cart's Wi-Fi; *Not paired*. Then the remote's battery. While the cart is
+  cart* means the Pi has joined the remote's Wi-Fi but hasn't answered yet;
+  *No cart* means the Pi hasn't joined (cart off, out of range); *Not paired*. Then the remote's battery. While the cart is
   driving itself it says *Cart on its way*.
 - **STOP** is on every screen and acts the moment you touch it. The top line
   shows *STOP sent*, then *Cart stopped* once the cart confirms.
@@ -174,6 +177,6 @@ against the mock trolley and the cart screen.
 ## What's only checked on real hardware
 
 The firmware compiles, but the screen, touch, GPS wiring, battery reading, the
-hotspot and the link over the air have only been tested in the PC simulator so
+Wi-Fi and the link over the air have only been tested in the PC simulator so
 far (the Pi side's protocol code is the same either way). Swipes have only been
 tried as code, not on the touch panel.

@@ -1,4 +1,4 @@
-"""The handheld remote's link: a UDP listener on the Pi's hotspot, and a mock
+"""The handheld remote's link: a UDP listener on the remote's Wi-Fi, and a mock
 remote for testing on a PC. The wire format and the session rules are in
 remote/PROTOCOL.md; keep the two in step.
 
@@ -21,7 +21,7 @@ import threading
 import time
 
 PORT = 8091
-HOTSPOT_IP = "10.42.0.1"          # NetworkManager shared mode; pi/hotspot.sh sets it
+HOTSPOT_IP = "10.42.0.1"          # the Pi on the remote's Wi-Fi; pi/hotspot.sh sets it
 HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")
 LINK_TIMEOUT_S = 3.0              # same as the trolley's screen heartbeat
 MAX_PENDING = 4
@@ -147,7 +147,7 @@ class RemoteLink:
             self.st.update(kw)
 
     def _run(self):
-        """Wait for a key and the hotspot address, then serve forever."""
+        """Wait for a key and the Pi's address on the remote's Wi-Fi, then serve forever."""
         while True:
             key = self.fixed_key or read_key(self.key_path)
             if not key:
@@ -159,7 +159,7 @@ class RemoteLink:
                 sock.bind((self.bind, self.port))
             except OSError:
                 sock.close()
-                self._set(state="nohotspot")  # hotspot not up (yet)
+                self._set(state="nohotspot")  # not on the remote's Wi-Fi (remote off or out of range)
                 time.sleep(5)
                 continue
             if self.st["state"] in ("off", "nohotspot"):

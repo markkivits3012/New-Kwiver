@@ -1,42 +1,51 @@
 #!/bin/bash
-# Wi-Fi hotspot for the handheld remote, and its pairing key.
+# Wi-Fi link to the handheld remote, and its pairing key.
 #
-#   sudo bash pi/hotspot.sh                       # set up (or check) and start it
+#   sudo bash pi/hotspot.sh                         # set up (or check) the link
 #   sudo bash pi/hotspot.sh /media/fampi/7CC9-3CC7  # also write the pairing line to the stick
-#   sudo bash pi/hotspot.sh off                   # stop it and don't start it at boot
+#   sudo bash pi/hotspot.sh off                     # stop joining the remote
 #
-# The Pi's Wi-Fi becomes an access point at 10.42.0.1 (NetworkManager shared
-# mode); the remote joins it and sends to UDP 8091 (remote/PROTOCOL.md). While
-# it's on, the Pi can't also join another Wi-Fi network; updates come on the
-# USB stick anyway.
+# The remote runs a small WPA2 network (channel 11) and the Pi joins it as
+# 10.42.0.1; the remote is 10.42.0.2 and sends to UDP 8091 (remote/PROTOCOL.md).
+# It used to be the other way round, but the Pi's Wi-Fi chip made a poor hotspot
+# (WPA3 replies never sent, stale stations that locked the remote out until a
+# restart); as a client it's solid. This script makes the network name, password
+# and key, and the remote takes them from the PAIR line.
 #
-# Safe to re-run: keeps the existing network name, password and pairing key,
-# so a paired remote stays paired. Delete /var/lib/golf-map/remote.key and
-# re-run to make a new key (then pair the remote again).
+# A timer joins the remote's network whenever it's in range, even if the Pi is on
+# another Wi-Fi (home, office) at the time; with the remote off, the Pi keeps its
+# other Wi-Fi.
+#
+# Safe to re-run: keeps the network name, password and pairing key, so a paired
+# remote stays paired. Delete /var/lib/golf-map/remote.key and re-run to make a
+# new key (then pair the remote again).
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then echo "run with sudo"; exit 1; fi
 command -v nmcli >/dev/null || { echo "NetworkManager (nmcli) not found"; exit 1; }
-CON=golfmap-hotspot
+CON=golfmap-remote
+OLD=golfmap-hotspot          # the Pi's own hotspot, before the swap
 IFACE=wlan0
 STATE=/var/lib/golf-map
 KEY=$STATE/remote.key
+HELPER=/usr/local/sbin/golfmap-remote-wifi
+UNIT=golfmap-remote-wifi
+
+has_con() { nmcli -t -f NAME connection show | grep -qx "$1"; }
 
 if [ "${1:-}" = "off" ]; then
-  if nmcli -t -f NAME connection show | grep -qx "$CON"; then
+  systemctl disable --now "$UNIT.timer" >/dev/null 2>&1 || true
+  if has_con "$CON"; then
     nmcli connection modify "$CON" connection.autoconnect no
     nmcli connection down "$CON" >/dev/null 2>&1 || true
-    echo "hotspot off; it won't start at boot. Turn it back on with: sudo bash pi/hotspot.sh"
+    echo "stopped joining the remote. Turn it back on with: sudo bash pi/hotspot.sh"
   else
-    echo "no hotspot set up; nothing to do"
+    echo "no remote link set up; nothing to do"
   fi
   exit 0
 fi
 OUT=${1:-}
 [ -z "$OUT" ] || [ -d "$OUT" ] || { echo "no such folder: $OUT"; exit 1; }
-
-# NetworkManager's shared mode hands out addresses with dnsmasq
-command -v dnsmasq >/dev/null || echo "WARNING: dnsmasq not found; the remote won't get an address. Install dnsmasq-base (needs internet)."
 
 echo "== pairing key"
 mkdir -p "$STATE"
@@ -49,11 +58,15 @@ fi
 id golfmap >/dev/null 2>&1 && chown golfmap:golfmap "$STATE" "$KEY"
 chmod 600 "$KEY"
 
-echo "== hotspot ($CON on $IFACE)"
-rfkill unblock wifi 2>/dev/null || true
-if nmcli -t -f NAME connection show | grep -qx "$CON"; then
-  SSID=$(nmcli -g 802-11-wireless.ssid connection show "$CON")
-  PASS=$(nmcli -s -g 802-11-wireless-security.psk connection show "$CON")
+echo "== the remote's network"
+if has_con "$CON"; then
+  SRC=$CON
+elif has_con "$OLD"; then
+  SRC=$OLD                   # same name and password as the old hotspot: the remote stays paired
+fi
+if [ -n "${SRC:-}" ]; then
+  SSID=$(nmcli -g 802-11-wireless.ssid connection show "$SRC")
+  PASS=$(nmcli -s -g 802-11-wireless-security.psk connection show "$SRC")
   echo "   kept network $SSID and its password"
 else
   MAC=$(tr -d ':' < "/sys/class/net/$IFACE/address" 2>/dev/null || echo 0000)
@@ -61,18 +74,62 @@ else
   PASS=$(tr -dc 'a-km-np-z2-9' < /dev/urandom | head -c 12)  # no l, o, 0, 1: easy to type
   echo "   new network $SSID"
 fi
-# Made fresh each run by NetworkManager's own hotspot command, which picks the
-# security settings the Pi's Wi-Fi chip handles: hand-set WPA2 options
-# (proto/pairwise/group, a fixed channel) made phones and the remote loop on
-# the password prompt. 2.4 GHz: the remote's ESP32 has no 5 GHz.
+if has_con "$OLD"; then
+  nmcli connection delete "$OLD" >/dev/null
+  echo "   removed the Pi's old hotspot ($OLD)"
+fi
+rfkill unblock wifi 2>/dev/null || true
 nmcli connection delete "$CON" >/dev/null 2>&1 || true
-if nmcli device wifi hotspot ifname "$IFACE" con-name "$CON" ssid "$SSID" band bg password "$PASS" >/dev/null; then
-  nmcli connection modify "$CON" connection.autoconnect yes connection.autoconnect-priority 100 \
-    ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled
-  nmcli connection up "$CON" >/dev/null
-  echo "   hotspot up at 10.42.0.1 ($(nmcli -g 802-11-wireless.band,802-11-wireless.channel,802-11-wireless-security.key-mgmt connection show "$CON" | tr '\n' ' '))"
+# Fixed address, no gateway: the remote's network never becomes the default route.
+nmcli connection add type wifi ifname "$IFACE" con-name "$CON" ssid "$SSID" \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$PASS" \
+  ipv4.method manual ipv4.addresses 10.42.0.1/24 ipv4.never-default yes ipv6.method disabled \
+  connection.autoconnect yes connection.autoconnect-priority 100 connection.autoconnect-retries 0 \
+  802-11-wireless.powersave disable >/dev/null
+echo "   the Pi joins $SSID as 10.42.0.1 when the remote is on"
+
+echo "== timer: join the remote when it's in range"
+cat > "$HELPER" <<'EOF'
+#!/bin/sh
+# Run by golfmap-remote-wifi.timer (pi/hotspot.sh): NetworkManager won't leave
+# another Wi-Fi for the remote, and backs off scanning when nothing is in range.
+CON=golfmap-remote
+nmcli -t -f NAME connection show --active | grep -qx "$CON" && exit 0
+SSID=$(nmcli -g 802-11-wireless.ssid connection show "$CON") || exit 0
+# Only when it's in range: "connection up" drops the current Wi-Fi first.
+nmcli -t -f SSID device wifi list --rescan yes 2>/dev/null | grep -qxF "$SSID" || exit 0
+nmcli --wait 20 connection up "$CON" >/dev/null 2>&1
+exit 0
+EOF
+chmod 755 "$HELPER"
+cat > "/etc/systemd/system/$UNIT.service" <<EOF
+[Unit]
+Description=Join the golf remote's Wi-Fi when it's in range
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=$HELPER
+EOF
+cat > "/etc/systemd/system/$UNIT.timer" <<EOF
+[Unit]
+Description=Join the golf remote's Wi-Fi when it's in range
+
+[Timer]
+OnBootSec=20
+OnUnitActiveSec=20
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now "$UNIT.timer" >/dev/null 2>&1
+echo "   $UNIT.timer on (every 20 s)"
+"$HELPER"
+if nmcli -t -f NAME connection show --active | grep -qx "$CON"; then
+  echo "   joined the remote now"
 else
-  echo "   HOTSPOT DIDN'T START: check the Wi-Fi country (sudo raspi-config, Localisation) and: nmcli device status"
+  echo "   remote not in range yet (switch it on; the Pi joins within about 20 s)"
 fi
 
 LINE="PAIR $SSID $PASS $(cat "$KEY")"

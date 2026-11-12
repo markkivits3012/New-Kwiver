@@ -7,9 +7,11 @@ send it to the next tee and enter their score. Version 1, as built by
 
 ## Network
 
-- The Pi runs its own Wi-Fi hotspot (`pi/hotspot.sh`, NetworkManager shared
-  mode). There is no other Wi-Fi on the course. The Pi is always `10.42.0.1`;
-  the remote gets an address from the Pi's DHCP.
+- The remote runs a small WPA2 Wi-Fi network (channel 11, one station) and
+  the Pi joins it (`pi/hotspot.sh`). There is no other Wi-Fi on the course.
+  Both addresses are fixed: the Pi is `10.42.0.1`, the remote `10.42.0.2`.
+  (The Pi used to run the hotspot, but its Wi-Fi chip handled the remote badly
+  as an access point; as a client it's solid.)
 - UDP, Pi port **8091**. The Pi listens on `10.42.0.1` only, and drops
   datagrams from outside `10.42.0.0/24`.
 - UDP, not TCP: a lost packet is simply replaced by the next one a second

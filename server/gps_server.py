@@ -21,7 +21,7 @@ has to be pip-installed on the Pi.
 
 Binds to 127.0.0.1 by default: the kiosk browser runs on the same Pi and
 nothing else needs to reach it. The handheld remote is separate: UDP port 8091
-on the hotspot address 10.42.0.1 only, signed with the pairing key in
+on 10.42.0.1 only (the Pi on the remote's own Wi-Fi), signed with the pairing key in
 <log-dir>/remote.key (see remote.py and remote/PROTOCOL.md).
 
 Trolley API (only when a trolley is configured; see trolley.py):
@@ -419,7 +419,7 @@ def screen_hole():
 
 def start_remote(args):
     """The handheld remote's listener. Always on: it waits quietly until
-    pi/hotspot.sh has written the pairing key and brought the hotspot up."""
+    pi/hotspot.sh has written the pairing key and the Pi has joined the remote's Wi-Fi."""
     def stop():
         gate = _trolley["gate"]
         if gate:
@@ -482,7 +482,7 @@ def main():
     ap.add_argument("--mock-remote", action="store_true",
                     help="add a pretend handheld remote talking to the listener on 127.0.0.1")
     ap.add_argument("--remote-bind", default=None,
-                    help=f"address the remote listener binds (default {remote.HOTSPOT_IP}, the hotspot)")
+                    help=f"address the remote listener binds (default {remote.HOTSPOT_IP}, the Pi on the remote's Wi-Fi)")
     ap.add_argument("--review", action="store_true",
                     help="enable the route review page and its API (PC only, not the Pi)")
     ap.add_argument("--log-dir", default=os.path.join(APP_DIR, "..", "logs"),

@@ -202,7 +202,7 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `app/menus.js`, `server/store.py` | Menu, Score and Settings screens; saved course, handicap, tees and rounds (`/var/lib/golf-map/` on the Pi) |
 | `pi/update.sh`, `tools/make_update.py` | Update the Pi from a USB stick, no internet needed |
 | `remote/` | Handheld remote: ESP32-S3 firmware (PlatformIO), [PROTOCOL.md](remote/PROTOCOL.md), flashing and pairing |
-| `server/remote.py`, `pi/hotspot.sh` | The Pi's side of the remote: UDP listener (plus `--mock-remote`), and the Wi-Fi hotspot and pairing key |
+| `server/remote.py`, `pi/hotspot.sh` | The Pi's side of the remote: UDP listener (plus `--mock-remote`), and joining the remote's Wi-Fi plus the pairing key |
 | `server/coursedir.py` | Where each course's files live (`--course`; Tashua is the default) |
 | `app/view3d.js`, `app/terrain3d/` | 3D view (WebGL) and its lidar heightmaps |
 | `tools/fetch_elevation.py` | Downloads the heightmaps for the 3D view |

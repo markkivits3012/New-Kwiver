@@ -1,11 +1,10 @@
-// Handheld remote for the golf cart: reads the BK-880 GPS, joins the Pi's
-// hotspot, sends a signed heartbeat with its position every second, and
+// Handheld remote for the golf cart: reads the BK-880 GPS, runs a small Wi-Fi
+// network that the Pi joins, sends a signed heartbeat with its position every second, and
 // carries STOP, "next tee" and scores to the Pi. Wire format and session
 // rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
-// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS,
-// SCAN (the Wi-Fi networks it can see).
+// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS.
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
@@ -22,11 +21,16 @@
 
 static const IPAddress PI_IP(10, 42, 0, 1);
 static const uint16_t PI_PORT = 8091;
+// The remote is the access point and the Pi joins it (pi/hotspot.sh): the Pi's
+// Wi-Fi chip ran a poor hotspot (WPA3 replies never sent, stale stations that
+// locked the remote out until a restart) but is a solid client.
+static const IPAddress MY_IP(10, 42, 0, 2);  // the Pi sets itself 10.42.0.1
+static const int AP_CHANNEL = 11;
+static const int AP_MAX_STATIONS = 1;        // only the Pi
 static const uint32_t SEND_MS = 1000;      // hello / heartbeat
 static const uint32_t LINK_MS = 3000;      // no ack this long: link lost
 static const uint32_t REHELLO_MS = 10000;  // no ack this long: start a new session
 static const uint32_t FIX_STALE_MS = 3000;
-static const uint32_t WIFI_RETRY_MS = 10000;  // not on the hotspot this long: join again
 static const uint32_t GPS_BAUDS[] = {38400, 9600, 115200};  // BK-880: M10 units ship at 38400, older at 9600
 static const float ACC_PER_HDOP_M = 2.5;   // no GST in the default NMEA: estimate error from HDOP
 static const int STOP_COPIES = 5;
@@ -56,8 +60,7 @@ uint32_t nextStop = 0, stopPressed = 0;
 bool nextTeeDue = false;
 int scoreHole = 0, scoreStrokes = 0;  // a score to send; 0 = none
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
-uint32_t pwrDown = 0, wifiTry = 0;
-int wifiWhy = 0;  // last Wi-Fi drop (esp_wifi_types.h): 15/204 wrong password, 201 network not found
+uint32_t pwrDown = 0;
 
 uint32_t nowMs() { return millis(); }
 
@@ -115,7 +118,7 @@ int batteryPct() {
 
 // ---- link -----------------------------------------------------------------------
 bool paired() { return isPaired; }
-bool wifiUp() { return WiFi.status() == WL_CONNECTED; }
+bool wifiUp() { return WiFi.softAPgetStationNum() > 0; }  // the Pi has joined
 bool linked() { return sid[0] && lastAck && millis() - lastAck < LINK_MS; }
 
 void stopNow() {
@@ -256,22 +259,12 @@ void loadPairing() {
   pass = prefs.getString("pass", "");
   isPaired = ssid.length() && parseKey(prefs.getString("key", ""), key);
   prefs.end();
-  WiFi.disconnect();
   sid[0] = 0;
-  if (isPaired) WiFi.begin(ssid.c_str(), pass.c_str());
-  wifiTry = millis();
-}
-
-// The core's auto-reconnect gives up after a failed handshake (and the cart may
-// be switched on after the remote), so keep trying while off the hotspot.
-void keepWifi() {
-  if (!isPaired || wifiUp()) {
-    wifiTry = millis();
-  } else if (millis() - wifiTry > WIFI_RETRY_MS) {
-    WiFi.disconnect();
-    WiFi.begin(ssid.c_str(), pass.c_str());
-    wifiTry = millis();
-  }
+  WiFi.softAPdisconnect(true);
+  if (!isPaired) return;
+  WiFi.softAPConfig(MY_IP, MY_IP, IPAddress(255, 255, 255, 0));
+  if (!WiFi.softAP(ssid.c_str(), pass.c_str(), AP_CHANNEL, 0, AP_MAX_STATIONS))
+    Serial.println("ERR Wi-Fi network didn't start");
 }
 
 void serialCommand() {
@@ -289,6 +282,8 @@ void serialCommand() {
       uint8_t tmp[16];
       if (a < 0 || b < 0 || !parseKey(k, tmp)) {
         Serial.println("ERR expected: PAIR <ssid> <password> <32 hex key>");
+      } else if (s.length() > 32 || p.length() < 8 || p.length() > 63) {
+        Serial.println("ERR the network name is up to 32 characters, the password 8 to 63");
       } else {
         prefs.begin("remote", false);
         prefs.putString("ssid", s);
@@ -305,19 +300,11 @@ void serialCommand() {
       loadPairing();
       Serial.println("OK unpaired");
     } else if (line == "STATUS") {
-      Serial.printf("paired=%d ssid=%s wifi=%d why=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%%\n",
-                    isPaired, ssid.c_str(), wifiUp(), wifiWhy, linked(), pi.trolley, pi.hole,
+      Serial.printf("paired=%d ssid=%s ch=%d pi_joined=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%%\n",
+                    isPaired, ssid.c_str(), AP_CHANNEL, wifiUp(), linked(), pi.trolley, pi.hole,
                     (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct());
-    } else if (line == "SCAN") {
-      WiFi.disconnect();  // a join in progress makes the scan fail; keepWifi() joins again after
-      int n = WiFi.scanNetworks();
-      for (int i = 0; i < n; i++)
-        Serial.printf("%s ch=%d rssi=%d enc=%d\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i),
-                      (int)WiFi.encryptionType(i));
-      Serial.printf("OK %d networks\n", n < 0 ? 0 : n);
-      WiFi.scanDelete();
     } else if (line.length()) {
-      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN");
+      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS");
     }
     line = "";
   }
@@ -409,11 +396,8 @@ void setup() {
   pinMode(LCD_BL, OUTPUT);
   digitalWrite(LCD_BL, HIGH);
 
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);  // light sleep delays replies by up to a beacon interval
-  WiFi.setAutoReconnect(true);
-  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { wifiWhy = info.wifi_sta_disconnected.reason; },
-               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.persistent(false);  // the network comes from the pairing, not the core's saved config
+  WiFi.mode(WIFI_AP);
   udp.begin(PI_PORT);
   loadPairing();
 }
@@ -425,7 +409,6 @@ void loop() {
   lv_tick_inc(millis() - lastTick);
   lastTick = millis();
   lv_timer_handler();  // reads touch (every 30 ms) and redraws what changed
-  keepWifi();
   network();
   powerKey();
   if (millis() - lastUi >= UI_MS) {

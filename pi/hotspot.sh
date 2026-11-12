@@ -59,18 +59,18 @@ else
   MAC=$(tr -d ':' < "/sys/class/net/$IFACE/address" 2>/dev/null || echo 0000)
   SSID="golfmap-${MAC: -4}"
   PASS=$(tr -dc 'a-km-np-z2-9' < /dev/urandom | head -c 12)  # no l, o, 0, 1: easy to type
-  nmcli connection add type wifi ifname "$IFACE" con-name "$CON" ssid "$SSID" >/dev/null
-  echo "   made network $SSID"
+  echo "   new network $SSID"
 fi
-# (re)apply every setting, so a re-run repairs a hand-edited connection
-nmcli connection modify "$CON" \
-  connection.autoconnect yes connection.autoconnect-priority 100 \
-  802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 \
-  ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
-  wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp \
-  wifi-sec.psk "$PASS"
-if nmcli connection up "$CON" >/dev/null; then
-  echo "   hotspot up at 10.42.0.1"
+# Made fresh each run by NetworkManager's own hotspot command, which picks the
+# security settings the Pi's Wi-Fi chip handles: hand-set WPA2 options
+# (proto/pairwise/group, a fixed channel) made phones and the remote loop on
+# the password prompt. 2.4 GHz: the remote's ESP32 has no 5 GHz.
+nmcli connection delete "$CON" >/dev/null 2>&1 || true
+if nmcli device wifi hotspot ifname "$IFACE" con-name "$CON" ssid "$SSID" band bg password "$PASS" >/dev/null; then
+  nmcli connection modify "$CON" connection.autoconnect yes connection.autoconnect-priority 100 \
+    ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled
+  nmcli connection up "$CON" >/dev/null
+  echo "   hotspot up at 10.42.0.1 ($(nmcli -g 802-11-wireless.band,802-11-wireless.channel,802-11-wireless-security.key-mgmt connection show "$CON" | tr '\n' ' '))"
 else
   echo "   HOTSPOT DIDN'T START: check the Wi-Fi country (sudo raspi-config, Localisation) and: nmcli device status"
 fi

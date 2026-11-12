@@ -25,6 +25,7 @@ static const uint32_t SEND_MS = 1000;      // hello / heartbeat
 static const uint32_t LINK_MS = 3000;      // no ack this long: link lost
 static const uint32_t REHELLO_MS = 10000;  // no ack this long: start a new session
 static const uint32_t FIX_STALE_MS = 3000;
+static const uint32_t WIFI_RETRY_MS = 10000;  // not on the hotspot this long: join again
 static const uint32_t GPS_BAUDS[] = {38400, 9600, 115200};  // BK-880: M10 units ship at 38400, older at 9600
 static const float ACC_PER_HDOP_M = 2.5;   // no GST in the default NMEA: estimate error from HDOP
 static const int STOP_COPIES = 5;
@@ -54,7 +55,7 @@ uint32_t nextStop = 0, stopPressed = 0;
 bool nextTeeDue = false;
 int scoreHole = 0, scoreStrokes = 0;  // a score to send; 0 = none
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
-uint32_t pwrDown = 0;
+uint32_t pwrDown = 0, wifiTry = 0;
 
 uint32_t nowMs() { return millis(); }
 
@@ -256,6 +257,19 @@ void loadPairing() {
   WiFi.disconnect();
   sid[0] = 0;
   if (isPaired) WiFi.begin(ssid.c_str(), pass.c_str());
+  wifiTry = millis();
+}
+
+// The core's auto-reconnect gives up after a failed handshake (and the cart may
+// be switched on after the remote), so keep trying while off the hotspot.
+void keepWifi() {
+  if (!isPaired || wifiUp()) {
+    wifiTry = millis();
+  } else if (millis() - wifiTry > WIFI_RETRY_MS) {
+    WiFi.disconnect();
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    wifiTry = millis();
+  }
 }
 
 void serialCommand() {
@@ -399,6 +413,7 @@ void loop() {
   lv_tick_inc(millis() - lastTick);
   lastTick = millis();
   lv_timer_handler();  // reads touch (every 30 ms) and redraws what changed
+  keepWifi();
   network();
   powerKey();
   if (millis() - lastUi >= UI_MS) {

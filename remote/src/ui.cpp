@@ -1,12 +1,14 @@
 // The remote's screens, drawn with LVGL on the 240x280 LCD:
-//   Home     four tiles (Control, Follow, GPS, Next tee) with STOP across the middle
-//   Control  hold an arrow to drive the cart; it stops when you let go
+//   Home     four icon tiles (Score, Follow, GPS, Next tee) round an octagonal STOP
+//   Score    the cart screen's scorecard: swipe up/down to change the score,
+//            left for the hole before, right for the hole after
 //   GPS      front/center/back yards to the green on the cart's screen, and to the cart
 //   Next tee asks "Send the cart to hole N tee?" before anything moves
 //   Follow   not built yet
 // STOP is on every screen and acts on touch-down; everything else on release.
 // Buttons get a top-lit gradient, a light top edge and a drop shadow, and sink
-// when pressed. sim/render.py builds this file on a PC to draw the screens.
+// when pressed. Icons are drawn from shapes, so they stay sharp at any size.
+// sim/render.py builds this file on a PC to draw the screens.
 #include <lvgl.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,9 +18,12 @@
 static const uint32_t ASK_MS = 8000;      // unanswered "Send the cart?" goes back home
 static const uint32_t REPLY_MS = 3000;    // no answer from the Pi this long: say so
 static const uint32_t RESULT_MS = 4000;   // how long the Pi's answer stays up
+static const uint32_t QUIET_MS = 600;     // a score goes out once the swiping stops this long
+static const uint32_t RESEND_MS = 2000;   // not on the Pi's card yet: send it again
+static const uint32_t GIVE_UP_MS = 30000; // still not there: say it wasn't saved
 
 struct Tone { uint32_t top, bottom, edge; };
-static const Tone T_CONTROL = {0x3A8BF0, 0x15459A, 0x9CC6FF};
+static const Tone T_SCORE = {0x3A8BF0, 0x15459A, 0x9CC6FF};
 static const Tone T_FOLLOW = {0x5A6570, 0x30373E, 0x8E9AA6};
 static const Tone T_GPS = {0x27BA72, 0x0E6B3B, 0x8BEDBA};
 static const Tone T_NEXT = {0xF5A33A, 0xA0570B, 0xFFD69A};
@@ -29,14 +34,19 @@ static const uint32_t BG_TOP = 0x16281E, BG_BOTTOM = 0x050907, WHITE = 0xFFFFFF,
 
 static lv_obj_t *scr[5];
 static UiScreen cur = UI_HOME;
-static lv_obj_t *status;                           // on the top layer: every screen
-static lv_obj_t *gpsSub, *nextSub, *homeLine;      // home
-static lv_obj_t *arrows[4], *driveLine;            // control
-static lv_obj_t *gHole, *gCenter, *gFront, *gBack, *gInfo;  // gps
-static lv_obj_t *nAsk, *nAskHole, *nMsgBox, *nMsg;  // next tee
+static lv_obj_t *status;                                       // on the top layer: every screen
+static lv_obj_t *scoreSub, *gpsSub, *nextSub;                  // home
+static lv_obj_t *sHole, *sPar, *sNum, *sWord, *sUp, *sDown, *sPrev, *sNext, *sLine;  // score
+static lv_obj_t *gHole, *gCenter, *gFront, *gBack, *gInfo;     // gps
+static lv_obj_t *nAsk, *nAskHole, *nMsgBox, *nMsg;             // next tee
 enum Phase { ASK, NO_LINK, SENT, DONE };
 static Phase phase;
 static uint32_t phaseAt;
+
+// Scores entered here that the Pi's card doesn't show yet (0 = none)
+static int sIdx = 0;                        // hole shown on Score, 0-based
+static int8_t pend[MAX_HOLES];
+static uint32_t pendAt[MAX_HOLES], sentAt[MAX_HOLES], lostAt;
 
 // ---- building blocks ---------------------------------------------------------------------
 static lv_color_t hex(uint32_t c) { return lv_color_hex(c); }
@@ -99,91 +109,370 @@ static lv_obj_t *screen() {
   return s;
 }
 
+static void show(lv_obj_t *o, bool on) {
+  if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+// ---- icons ----------------------------------------------------------------------------------
+// Drawn on a 56-unit grid, scaled to the object's size, twice: a soft shadow,
+// then white. "cut" is the tile's colour, for holes and gaps in the shape.
+enum Icon { I_SCORE, I_FOLLOW, I_GPS, I_NEXT };
+struct IconSpec { Icon icon; uint32_t cut; };
+
+struct Pen {
+  lv_draw_ctx_t *ctx;
+  int x0, y0, size, dx, dy;
+  bool shadow;
+  int px(float v) const { return (int)(v * size / 56 + 0.5f); }
+  lv_color_t ink(uint32_t c) const { return shadow ? lv_color_black() : hex(c); }
+  lv_opa_t opa() const { return shadow ? LV_OPA_40 : LV_OPA_COVER; }
+};
+
+static void disc(const Pen &p, float x, float y, float r, uint32_t c = WHITE) {
+  lv_draw_rect_dsc_t d;
+  lv_draw_rect_dsc_init(&d);
+  d.radius = LV_RADIUS_CIRCLE, d.bg_color = p.ink(c), d.bg_opa = p.opa();
+  lv_area_t a = {(lv_coord_t)(p.x0 + p.dx + p.px(x - r)), (lv_coord_t)(p.y0 + p.dy + p.px(y - r)),
+                 (lv_coord_t)(p.x0 + p.dx + p.px(x + r)), (lv_coord_t)(p.y0 + p.dy + p.px(y + r))};
+  lv_draw_rect(p.ctx, &d, &a);
+}
+
+static void box(const Pen &p, float x1, float y1, float x2, float y2, float r, float border, uint32_t c = WHITE) {
+  lv_draw_rect_dsc_t d;
+  lv_draw_rect_dsc_init(&d);
+  d.radius = p.px(r);
+  if (border > 0) d.bg_opa = LV_OPA_TRANSP, d.border_width = p.px(border), d.border_color = p.ink(c), d.border_opa = p.opa();
+  else d.bg_color = p.ink(c), d.bg_opa = p.opa();
+  lv_area_t a = {(lv_coord_t)(p.x0 + p.dx + p.px(x1)), (lv_coord_t)(p.y0 + p.dy + p.px(y1)),
+                 (lv_coord_t)(p.x0 + p.dx + p.px(x2)), (lv_coord_t)(p.y0 + p.dy + p.px(y2))};
+  lv_draw_rect(p.ctx, &d, &a);
+}
+
+static void line(const Pen &p, float x1, float y1, float x2, float y2, float w, uint32_t c = WHITE) {
+  lv_draw_line_dsc_t d;
+  lv_draw_line_dsc_init(&d);
+  d.width = p.px(w), d.color = p.ink(c), d.opa = p.opa(), d.round_start = d.round_end = 1;
+  lv_point_t a = {(lv_coord_t)(p.x0 + p.dx + p.px(x1)), (lv_coord_t)(p.y0 + p.dy + p.px(y1))};
+  lv_point_t b = {(lv_coord_t)(p.x0 + p.dx + p.px(x2)), (lv_coord_t)(p.y0 + p.dy + p.px(y2))};
+  lv_draw_line(p.ctx, &d, &a, &b);
+}
+
+static void poly(const Pen &p, const float (*pts)[2], int n, uint32_t c = WHITE) {  // convex only
+  lv_point_t q[8];
+  for (int i = 0; i < n; i++)
+    q[i] = {(lv_coord_t)(p.x0 + p.dx + p.px(pts[i][0])), (lv_coord_t)(p.y0 + p.dy + p.px(pts[i][1]))};
+  lv_draw_rect_dsc_t d;
+  lv_draw_rect_dsc_init(&d);
+  d.bg_color = p.ink(c), d.bg_opa = p.opa();
+  lv_draw_polygon(p.ctx, &d, q, n);
+}
+
+static void drawShape(const Pen &p, const IconSpec &s) {
+  // the parts that cut into the shape are skipped in the shadow pass
+  uint32_t cut = s.cut;
+  switch (s.icon) {
+    case I_SCORE: {  // a scorecard and a pencil
+      box(p, 7, 5, 37, 51, 5, 4);
+      line(p, 14, 16, 30, 16, 3.5f);
+      line(p, 14, 25, 30, 25, 3.5f);
+      line(p, 14, 34, 23, 34, 3.5f);
+      if (!p.shadow) line(p, 49, 13, 31, 39, 14, cut);
+      line(p, 49, 13, 33, 36, 7);
+      static const float tip[3][2] = {{36.5f, 38.5f}, {29.5f, 33.5f}, {28, 45}};
+      poly(p, tip, 3);
+      break;
+    }
+    case I_GPS: {  // a map pin
+      disc(p, 28, 21, 16);
+      static const float point[3][2] = {{14, 28}, {42, 28}, {28, 52}};
+      poly(p, point, 3);
+      if (!p.shadow) disc(p, 28, 21, 6.5f, cut);
+      break;
+    }
+    case I_NEXT: {  // a ball on a tee, and on to the next one
+      disc(p, 18, 17, 10);
+      static const float cup[4][2] = {{7, 30}, {29, 30}, {21, 37}, {15, 37}};
+      poly(p, cup, 4);
+      box(p, 16, 35, 20, 52, 2, 0);
+      line(p, 35, 17, 43, 27, 4.5f);
+      line(p, 43, 27, 35, 37, 4.5f);
+      line(p, 44, 17, 52, 27, 4.5f);
+      line(p, 52, 27, 44, 37, 4.5f);
+      break;
+    }
+    case I_FOLLOW: {  // someone walking
+      disc(p, 31, 8, 6.5f);
+      line(p, 30, 19, 26, 34, 7);
+      line(p, 26, 34, 17, 51, 6);
+      line(p, 26, 34, 34, 42, 6);
+      line(p, 34, 42, 34, 51, 6);
+      line(p, 29, 22, 20, 30, 5);
+      line(p, 29, 22, 38, 28, 5);
+      break;
+    }
+  }
+}
+
+static void onIconDraw(lv_event_t *e) {
+  lv_obj_t *o = lv_event_get_target(e);
+  const IconSpec *s = (const IconSpec *)lv_event_get_user_data(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  int size = lv_area_get_width(&a);
+  Pen p = {lv_event_get_draw_ctx(e), a.x1, a.y1, size, size / 28, size / 20, true};
+  drawShape(p, *s);
+  p.dx = p.dy = 0, p.shadow = false;
+  drawShape(p, *s);
+}
+
+static void onExtDraw(lv_event_t *e) {
+  lv_event_set_ext_draw_size(e, (lv_coord_t)(intptr_t)lv_event_get_user_data(e));
+}
+
+static lv_obj_t *icon(lv_obj_t *parent, const IconSpec *s, int size) {
+  lv_obj_t *o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_size(o, size, size);
+  lv_obj_add_event_cb(o, onIconDraw, LV_EVENT_DRAW_MAIN, (void *)s);
+  lv_obj_add_event_cb(o, onExtDraw, LV_EVENT_REFR_EXT_DRAW_SIZE, (void *)(intptr_t)(size / 14 + 2));
+  return o;
+}
+
 // ---- events ---------------------------------------------------------------------------------
 static void onStop(lv_event_t *) { stopNow(); }
 
-static void onGo(lv_event_t *e) { uiShow((UiScreen)(intptr_t)lv_event_get_user_data(e)); }
+// LVGL still sends a click at the end of a swipe: only a tap counts
+static bool swiped() { return lv_indev_get_gesture_dir(lv_indev_get_act()) != LV_DIR_NONE; }
 
-static const int8_t DRIVE[4][2] = {{1, 0}, {-1, 0}, {0, -1}, {0, 1}};  // up, down, left, right
-
-static void onArrow(lv_event_t *e) {
-  intptr_t i = (intptr_t)lv_event_get_user_data(e);
-  if (lv_event_get_code(e) == LV_EVENT_PRESSED && linked()) driveSet(DRIVE[i][0], DRIVE[i][1]);
-  else driveSet(0, 0);  // released, or slid off the arrow
+static void onGo(lv_event_t *e) {
+  if (!swiped()) uiShow((UiScreen)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void stopButton(lv_obj_t *b) { lv_obj_add_event_cb(b, onStop, LV_EVENT_PRESSED, NULL); }
 
-// the wide STOP at the bottom of the GPS, Next tee and Follow screens
+// the wide STOP at the bottom of the Score, GPS, Next tee and Follow screens
 static void stopBar(lv_obj_t *s) {
   lv_obj_t *b = textButton(s, 12, 222, 216, 46, T_STOP, &lv_font_montserrat_28, "STOP");
   lv_obj_set_style_radius(b, 16, 0);
   stopButton(b);
 }
 
-static void backButton(lv_obj_t *s, const char *title) {
+static void backButton(lv_obj_t *s) {
   lv_obj_t *b = textButton(s, 10, 32, 82, 36, T_GREY, &lv_font_montserrat_16, LV_SYMBOL_LEFT " Back");
   lv_obj_add_event_cb(b, onGo, LV_EVENT_CLICKED, (void *)UI_HOME);
-  if (title) lv_obj_align(label(s, &lv_font_montserrat_20, WHITE, title), LV_ALIGN_TOP_RIGHT, -16, 39);
 }
 
 // ---- home --------------------------------------------------------------------------------------
-static void tile(lv_obj_t *s, int x, int y, const Tone &t, UiScreen go, const char *icon, const char *name,
-                 bool top, lv_obj_t **sub) {
-  lv_obj_t *b = button(s, x, y, 111, 107, t, 22);
+// Tiles fill the screen below the status line; the STOP sign sits where their
+// inner corners meet, so each icon keeps to the tile's outer part.
+static const int TILE_W = 111, TILE_H = 119, GAP = 6, TOP = 30;
+static const int OCT = 84, OCT_CX = 120, OCT_CY = TOP + TILE_H + GAP / 2;
+
+static void tile(lv_obj_t *s, int col, int row, const Tone &t, UiScreen go, const IconSpec *ic, lv_obj_t **sub) {
+  lv_obj_t *b = button(s, GAP + col * (TILE_W + GAP), TOP + row * (TILE_H + GAP), TILE_W, TILE_H, t, 24);
   lv_obj_add_event_cb(b, onGo, LV_EVENT_CLICKED, (void *)go);
-  uint32_t c = go == UI_FOLLOW ? MUTED : WHITE;
-  // keep the words clear of STOP, which covers the tiles' inner corners
-  if (top) {
-    lv_obj_align(label(b, &lv_font_montserrat_24, c, icon), LV_ALIGN_TOP_MID, 0, 12);
-    lv_obj_align(label(b, &lv_font_montserrat_16, c, name), LV_ALIGN_TOP_MID, 0, 46);
-  } else {
-    lv_obj_align(label(b, &lv_font_montserrat_16, c, name), LV_ALIGN_BOTTOM_MID, 0, -44);
-  }
+  lv_obj_align(icon(b, ic, 60), row ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, row ? -28 : 14);
   if (sub) {
-    *sub = label(b, &lv_font_montserrat_20, c, "");
-    lv_obj_align(*sub, LV_ALIGN_BOTTOM_MID, 0, -16);
+    *sub = label(b, &lv_font_montserrat_16, WHITE, "");
+    lv_obj_align(*sub, row ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, row ? -6 : 80);
   }
+}
+
+// a regular octagon filling the w x w square at (x, y)
+static void octagon(lv_point_t q[8], int x, int y, int w) {
+  int c = (int)(w / 3.4142f + 0.5f);
+  const int pts[8][2] = {{c, 0}, {w - c, 0}, {w, c}, {w, w - c}, {w - c, w}, {c, w}, {0, w - c}, {0, c}};
+  for (int i = 0; i < 8; i++) q[i] = {(lv_coord_t)(x + pts[i][0]), (lv_coord_t)(y + pts[i][1])};
+}
+
+static void onOctDraw(lv_event_t *e) {
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+  bool down = lv_obj_has_state(o, LV_STATE_PRESSED);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  int x = a.x1, y = a.y1, w = lv_area_get_width(&a) - 1;  // pressed: the style moves it down 3
+  lv_point_t q[8];
+  lv_draw_rect_dsc_t d;
+  lv_draw_rect_dsc_init(&d);
+  // shadow, white rim, then the red face lit from above
+  d.bg_color = lv_color_black(), d.bg_opa = down ? LV_OPA_50 : LV_OPA_60;
+  octagon(q, x - 1, y + (down ? 1 : 5), w + 2);
+  lv_draw_polygon(ctx, &d, q, 8);
+  d.bg_color = hex(WHITE), d.bg_opa = LV_OPA_COVER;
+  octagon(q, x, y, w);
+  lv_draw_polygon(ctx, &d, q, 8);
+  d.bg_color = hex(down ? T_STOP.bottom : T_STOP.top);
+  d.bg_grad.dir = LV_GRAD_DIR_VER, d.bg_grad.stops_count = 2;
+  d.bg_grad.stops[0].color = d.bg_color, d.bg_grad.stops[0].frac = 0;
+  d.bg_grad.stops[1].color = hex(down ? T_STOP.top : T_STOP.bottom), d.bg_grad.stops[1].frac = 255;
+  octagon(q, x + 4, y + 4, w - 8);
+  lv_draw_polygon(ctx, &d, q, 8);
 }
 
 static void buildHome(lv_obj_t *s) {
-  tile(s, 6, 30, T_CONTROL, UI_CONTROL, LV_SYMBOL_LEFT LV_SYMBOL_UP LV_SYMBOL_RIGHT, "Control", true, NULL);
-  tile(s, 123, 30, T_FOLLOW, UI_FOLLOW, LV_SYMBOL_LOOP, "Follow", true, NULL);
-  tile(s, 6, 143, T_GPS, UI_GPS, NULL, LV_SYMBOL_GPS " GPS", false, &gpsSub);
-  tile(s, 123, 143, T_NEXT, UI_NEXT, NULL, LV_SYMBOL_NEXT " Next tee", false, &nextSub);
-  lv_obj_t *stop = textButton(s, 52, 100, 136, 80, T_STOP, &lv_font_montserrat_36, "STOP");
-  lv_obj_set_style_radius(stop, 22, 0);
-  lv_obj_set_style_border_side(stop, LV_BORDER_SIDE_FULL, 0);  // a white rim, like the sign
-  lv_obj_set_style_border_width(stop, 3, 0);
-  lv_obj_set_style_border_color(stop, hex(WHITE), 0);
-  lv_obj_set_style_border_opa(stop, LV_OPA_90, 0);
-  lv_obj_set_style_border_opa(stop, LV_OPA_60, LV_STATE_PRESSED);
-  lv_obj_set_style_shadow_width(stop, 24, 0);
+  static const IconSpec score = {I_SCORE, T_SCORE.bottom}, follow = {I_FOLLOW, T_FOLLOW.bottom},
+                        gps = {I_GPS, T_GPS.bottom}, next = {I_NEXT, T_NEXT.bottom};
+  tile(s, 0, 0, T_SCORE, UI_SCORE, &score, &scoreSub);
+  tile(s, 1, 0, T_FOLLOW, UI_FOLLOW, &follow, NULL);
+  tile(s, 0, 1, T_GPS, UI_GPS, &gps, &gpsSub);
+  tile(s, 1, 1, T_NEXT, UI_NEXT, &next, &nextSub);
+
+  lv_obj_t *stop = lv_obj_create(s);  // drawn by onOctDraw; only the label is a child
+  lv_obj_remove_style_all(stop);
+  lv_obj_clear_flag(stop, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(stop, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(stop, OCT_CX - OCT / 2, OCT_CY - OCT / 2);
+  lv_obj_set_size(stop, OCT, OCT);
+  lv_obj_add_event_cb(stop, onOctDraw, LV_EVENT_DRAW_MAIN, NULL);
+  lv_obj_add_event_cb(stop, onExtDraw, LV_EVENT_REFR_EXT_DRAW_SIZE, (void *)10);
+  lv_obj_set_style_translate_y(stop, 3, LV_STATE_PRESSED);
+  lv_obj_center(label(stop, &lv_font_montserrat_24, WHITE, "STOP"));
   stopButton(stop);
-  homeLine = label(s, &lv_font_montserrat_14, MUTED, "");
-  lv_obj_align(homeLine, LV_ALIGN_BOTTOM_MID, 0, -6);
 }
 
-// ---- control --------------------------------------------------------------------------------------
-static void buildControl(lv_obj_t *s) {
-  backButton(s, "Drive");
-  static const int box[4][4] = {{85, 76, 70, 54}, {85, 198, 70, 54}, {10, 136, 70, 58}, {160, 136, 70, 58}};
-  static const char *icon[4] = {LV_SYMBOL_UP, LV_SYMBOL_DOWN, LV_SYMBOL_LEFT, LV_SYMBOL_RIGHT};
-  for (int i = 0; i < 4; i++) {
-    lv_obj_t *b = button(s, box[i][0], box[i][1], box[i][2], box[i][3], T_CONTROL, 16);
-    lv_obj_center(label(b, &lv_font_montserrat_28, WHITE, icon[i]));
-    // greyed while not linked: nothing would move
-    lv_obj_set_style_bg_color(b, hex(T_GREY.top), LV_STATE_DISABLED);
-    lv_obj_set_style_bg_grad_color(b, hex(T_GREY.bottom), LV_STATE_DISABLED);
-    lv_obj_set_style_border_color(b, hex(T_GREY.edge), LV_STATE_DISABLED);
-    lv_obj_add_event_cb(b, onArrow, LV_EVENT_PRESSED, (void *)(intptr_t)i);
-    lv_obj_add_event_cb(b, onArrow, LV_EVENT_RELEASED, (void *)(intptr_t)i);
-    lv_obj_add_event_cb(b, onArrow, LV_EVENT_PRESS_LOST, (void *)(intptr_t)i);
-    arrows[i] = b;
+// ---- score --------------------------------------------------------------------------------------
+static int holes() { return pi.holes; }
+static int parOf(int i) { return i < pi.holes ? pi.par[i] : 0; }
+static int scoreOf(int i) { return pend[i] ? pend[i] : i < pi.holes ? pi.sc[i] : 0; }
+
+static void setScore(int i, int v) {
+  pend[i] = v < 1 ? 1 : v > 30 ? 30 : v;
+  pendAt[i] = nowMs(), sentAt[i] = 0;
+}
+
+// Send what was entered here until the Pi's card shows it (the cart screen saves it)
+static void syncScores() {
+  for (int i = 0; i < MAX_HOLES; i++) {
+    if (!pend[i]) continue;
+    uint32_t now = nowMs();
+    if (i < pi.holes && pi.sc[i] == pend[i]) pend[i] = 0;
+    else if (now - pendAt[i] > GIVE_UP_MS) pend[i] = 0, lostAt = now;
+    else if (now - pendAt[i] >= QUIET_MS && (!sentAt[i] || now - sentAt[i] >= RESEND_MS) && sendScore(i + 1, pend[i]))
+      sentAt[i] = now;
   }
-  stopButton(textButton(s, 85, 136, 70, 58, T_STOP, &lv_font_montserrat_16, "STOP"));
-  driveLine = label(s, &lv_font_montserrat_14, MUTED, "");
-  lv_obj_align(driveLine, LV_ALIGN_BOTTOM_MID, 0, -6);
+}
+
+static const char *toParWord(int d) {
+  static const char *under[] = {"Par", "Birdie", "Eagle", "Albatross"};
+  static const char *over[] = {"Par", "Bogey", "Double bogey", "Triple bogey"};
+  static char b[16];
+  if (d <= 0 && d >= -3) return under[-d];
+  if (d > 0 && d <= 3) return over[d];
+  snprintf(b, sizeof b, "%+d", d);
+  return b;
+}
+
+static void drawScore() {
+  int n = holes();
+  if (!n) {
+    lv_label_set_text(sHole, "");
+    lv_label_set_text(sPar, "");
+    lv_label_set_text(sNum, "--");
+    lv_obj_set_style_text_color(sNum, hex(MUTED), 0);
+    lv_label_set_text(sWord, linked() ? "The cart's screen isn't on." : "Not linked to the cart.");
+    lv_obj_set_style_text_color(sWord, hex(AMBER), 0);
+    lv_label_set_text(sLine, "");
+    lv_obj_t *hints[] = {sUp, sDown, sPrev, sNext};
+    for (lv_obj_t *o : hints) show(o, false);
+    return;
+  }
+  if (sIdx >= n) sIdx = n - 1;
+  int p = parOf(sIdx), v = scoreOf(sIdx);
+  lv_label_set_text_fmt(sHole, "Hole %d", sIdx + 1);
+  if (p) lv_label_set_text_fmt(sPar, "Par %d", p);
+  else lv_label_set_text(sPar, "");
+  show(sPrev, sIdx > 0);
+  show(sNext, sIdx < n - 1);
+  show(sUp, true);
+  show(sDown, true);
+  if (v) {
+    lv_label_set_text_fmt(sNum, "%d", v);
+    int d = p ? v - p : 0;
+    lv_obj_set_style_text_color(sNum, hex(!p || d == 0 ? WHITE : d < 0 ? GREEN : d == 1 ? AMBER : RED), 0);
+    lv_label_set_text(sWord, p ? toParWord(d) : "");
+    lv_obj_set_style_text_color(sWord, hex(WHITE), 0);
+  } else {  // nothing yet: offer par
+    lv_label_set_text_fmt(sNum, "%d", p ? p : 4);
+    lv_obj_set_style_text_color(sNum, hex(0x5E6B64), 0);
+    lv_label_set_text(sWord, "Tap for par");
+    lv_obj_set_style_text_color(sWord, hex(MUTED), 0);
+  }
+  // the round so far, or how the save is going
+  int strokes = 0, over = 0, played = 0;
+  bool allPar = true;
+  for (int i = 0; i < n; i++) {
+    int s = scoreOf(i);
+    if (!s) continue;
+    strokes += s, played++;
+    if (parOf(i)) over += s - parOf(i);
+    else allPar = false;
+  }
+  uint32_t c = MUTED;
+  if (pend[sIdx]) {
+    lv_label_set_text(sLine, linked() ? "Sending to the cart..." : "Saved here: not linked");
+    c = linked() ? MUTED : AMBER;
+  } else if (lostAt && nowMs() - lostAt < RESULT_MS) {
+    lv_label_set_text(sLine, "Not saved: the cart didn't take it");
+    c = AMBER;
+  } else if (!played) {
+    lv_label_set_text(sLine, "No scores yet");
+  } else if (allPar && over) {
+    lv_label_set_text_fmt(sLine, "Total %d (%+d), %d hole%s", strokes, over, played, played == 1 ? "" : "s");
+  } else if (allPar) {
+    lv_label_set_text_fmt(sLine, "Total %d (E), %d hole%s", strokes, played, played == 1 ? "" : "s");
+  } else {
+    lv_label_set_text_fmt(sLine, "Total %d, %d hole%s", strokes, played, played == 1 ? "" : "s");
+  }
+  lv_obj_set_style_text_color(sLine, hex(c), 0);
+}
+
+static void onScoreSwipe(lv_event_t *) {
+  int n = holes();
+  if (!n) return;
+  int v = scoreOf(sIdx), p = parOf(sIdx) ? parOf(sIdx) : 4;
+  switch (lv_indev_get_gesture_dir(lv_indev_get_act())) {
+    case LV_DIR_LEFT: if (sIdx > 0) sIdx--; break;
+    case LV_DIR_RIGHT: if (sIdx < n - 1) sIdx++; break;
+    case LV_DIR_TOP: setScore(sIdx, (v ? v : p) + 1); break;
+    case LV_DIR_BOTTOM: setScore(sIdx, (v ? v : p) - 1); break;
+    default: return;
+  }
+  drawScore();
+}
+
+static void onScoreTap(lv_event_t *) {
+  if (swiped() || !holes() || scoreOf(sIdx)) return;
+  setScore(sIdx, parOf(sIdx) ? parOf(sIdx) : 4);
+  drawScore();
+}
+
+static void buildScore(lv_obj_t *s) {
+  backButton(s);
+  sHole = label(s, &lv_font_montserrat_24, WHITE, "");
+  lv_obj_align(sHole, LV_ALIGN_TOP_RIGHT, -16, 30);
+  sPar = label(s, &lv_font_montserrat_16, MUTED, "");
+  lv_obj_align(sPar, LV_ALIGN_TOP_RIGHT, -16, 58);
+  // the arrows only hint at the swipes: the whole screen takes them
+  sUp = label(s, &lv_font_montserrat_20, MUTED, LV_SYMBOL_UP);
+  lv_obj_align(sUp, LV_ALIGN_TOP_MID, 0, 80);
+  sNum = label(s, &lv_font_montserrat_48, WHITE, "");
+  lv_obj_align(sNum, LV_ALIGN_TOP_MID, 0, 102);
+  sDown = label(s, &lv_font_montserrat_20, MUTED, LV_SYMBOL_DOWN);
+  lv_obj_align(sDown, LV_ALIGN_TOP_MID, 0, 156);
+  sPrev = label(s, &lv_font_montserrat_28, MUTED, LV_SYMBOL_LEFT);
+  lv_obj_align(sPrev, LV_ALIGN_TOP_LEFT, 18, 112);
+  sNext = label(s, &lv_font_montserrat_28, MUTED, LV_SYMBOL_RIGHT);
+  lv_obj_align(sNext, LV_ALIGN_TOP_RIGHT, -18, 112);
+  sWord = label(s, &lv_font_montserrat_16, WHITE, "");
+  lv_obj_align(sWord, LV_ALIGN_TOP_MID, 0, 180);
+  sLine = label(s, &lv_font_montserrat_14, MUTED, "");
+  lv_obj_align(sLine, LV_ALIGN_TOP_MID, 0, 201);
+  lv_obj_add_event_cb(s, onScoreSwipe, LV_EVENT_GESTURE, NULL);
+  lv_obj_add_event_cb(s, onScoreTap, LV_EVENT_CLICKED, NULL);
+  stopBar(s);
 }
 
 // ---- gps ----------------------------------------------------------------------------------------------
@@ -204,7 +493,7 @@ static lv_obj_t *chip(lv_obj_t *s, int x, const char *name) {
 }
 
 static void buildGps(lv_obj_t *s) {
-  backButton(s, NULL);
+  backButton(s);
   gHole = label(s, &lv_font_montserrat_20, WHITE, "");
   lv_obj_align(gHole, LV_ALIGN_TOP_RIGHT, -16, 39);
   gCenter = label(s, &lv_font_montserrat_48, WHITE, "--");
@@ -247,18 +536,13 @@ static void buildNext(lv_obj_t *s) {
   lv_obj_add_event_cb(go, onAnswer, LV_EVENT_CLICKED, (void *)1);
 
   nMsgBox = panel(s);  // the cart's answer, or why it can't be asked
-  backButton(nMsgBox, NULL);
+  backButton(nMsgBox);
   nMsg = label(nMsgBox, &lv_font_montserrat_20, WHITE, "");
   lv_label_set_long_mode(nMsg, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(nMsg, 210);
   lv_obj_set_style_text_align(nMsg, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(nMsg, LV_ALIGN_TOP_MID, 0, 96);
   stopBar(s);
-}
-
-static void show(lv_obj_t *o, bool on) {
-  if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
-  else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void nextSetup() {
@@ -274,10 +558,11 @@ static void nextSetup() {
 
 // ---- follow ----------------------------------------------------------------------------------------------
 static void buildFollow(lv_obj_t *s) {
-  backButton(s, NULL);
-  lv_obj_align(label(s, &lv_font_montserrat_48, MUTED, LV_SYMBOL_LOOP), LV_ALIGN_TOP_MID, 0, 80);
-  lv_obj_align(label(s, &lv_font_montserrat_24, WHITE, "Follow me"), LV_ALIGN_TOP_MID, 0, 138);
-  lv_obj_align(label(s, &lv_font_montserrat_16, AMBER, "Coming soon"), LV_ALIGN_TOP_MID, 0, 172);
+  static const IconSpec walker = {I_FOLLOW, BG_TOP};
+  backButton(s);
+  lv_obj_align(icon(s, &walker, 76), LV_ALIGN_TOP_MID, 0, 72);
+  lv_obj_align(label(s, &lv_font_montserrat_24, WHITE, "Follow me"), LV_ALIGN_TOP_MID, 0, 156);
+  lv_obj_align(label(s, &lv_font_montserrat_16, AMBER, "Coming soon"), LV_ALIGN_TOP_MID, 0, 188);
   stopBar(s);
 }
 
@@ -287,6 +572,17 @@ static const char *battery(int p) {
        : p > 10 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
 }
 
+// what the cart is doing, when it's worth saying instead of "Linked"
+static const char *cartNote(uint32_t *c) {
+  const char *t = pi.trolley;
+  if (stopPressed && nowMs() - stopPressed < 15000) {
+    *c = RED;
+    return !strcmp(t, "stopped") ? "Cart stopped" : !strcmp(t, "none") ? "No trolley" : "STOP sent";
+  }
+  *c = GREEN;
+  return linked() && !strcmp(t, "driving") ? "Cart on its way" : NULL;
+}
+
 static void refreshStatus() {
   const char *word;
   uint32_t c;
@@ -294,20 +590,13 @@ static void refreshStatus() {
   else if (!wifiUp()) word = "No hotspot", c = RED;
   else if (linked()) word = "Linked", c = GREEN;
   else word = "Finding cart", c = AMBER;
+  uint32_t nc;
+  const char *note = cartNote(&nc);
   int b = batteryPct();
-  lv_label_set_text_fmt(status, "#%06lx " LV_SYMBOL_WIFI "# %s    %s %d%%", (unsigned long)c, word, battery(b), b);
-}
-
-static const char *trolleyLine() {
-  const char *t = pi.trolley;
-  if (stopPressed && nowMs() - stopPressed < 15000)
-    return !strcmp(t, "stopped") ? "Cart stopped" : !strcmp(t, "none") ? "No trolley" : "STOP sent";
-  if (!linked()) return "";
-  if (!strcmp(t, "idle")) return "Cart ready";
-  if (!strcmp(t, "driving")) return "Cart on its way";
-  if (!strcmp(t, "manual")) return "Driving by hand";
-  if (!strcmp(t, "stopped")) return "Cart stopped";
-  return "No trolley";
+  if (note && wifiUp())
+    lv_label_set_text_fmt(status, "#%06lx " LV_SYMBOL_WIFI " %s#    %s %d%%", (unsigned long)nc, note, battery(b), b);
+  else
+    lv_label_set_text_fmt(status, "#%06lx " LV_SYMBOL_WIFI "# %s    %s %d%%", (unsigned long)c, word, battery(b), b);
 }
 
 static void yd(lv_obj_t *l, int v, bool ok) {
@@ -317,22 +606,24 @@ static void yd(lv_obj_t *l, int v, bool ok) {
 
 static void refresh() {
   refreshStatus();
+  syncScores();
   bool l = linked(), fix = fixFresh();
   switch (cur) {
-    case UI_HOME:
+    case UI_HOME: {
+      int over = 0, played = 0;
+      for (int i = 0; i < holes(); i++)
+        if (scoreOf(i) && parOf(i)) over += scoreOf(i) - parOf(i), played++;
+      if (!played) lv_label_set_text(scoreSub, "");
+      else if (over) lv_label_set_text_fmt(scoreSub, "%+d", over);
+      else lv_label_set_text(scoreSub, "E");
       if (l && pi.yd[1] >= 0) lv_label_set_text_fmt(gpsSub, "%d yd", pi.yd[1]);
       else lv_label_set_text(gpsSub, "");
-      if (l && pi.next > 0) lv_label_set_text_fmt(nextSub, "hole %d", pi.next);
+      if (l && pi.next > 0) lv_label_set_text_fmt(nextSub, "Hole %d", pi.next);
       else lv_label_set_text(nextSub, "");
-      lv_label_set_text(homeLine, trolleyLine());
       break;
-    case UI_CONTROL:
-      for (lv_obj_t *a : arrows) {
-        if (l) lv_obj_clear_state(a, LV_STATE_DISABLED);
-        else lv_obj_add_state(a, LV_STATE_DISABLED);
-      }
-      if (!l) driveSet(0, 0);
-      lv_label_set_text(driveLine, l ? trolleyLine() : "Not linked: arrows are off");
+    }
+    case UI_SCORE:
+      drawScore();
       break;
     case UI_GPS: {
       bool ok = l && pi.hole > 0;
@@ -369,7 +660,7 @@ static void refresh() {
 
 // ---- entry points ---------------------------------------------------------------------------------------------
 void uiBegin() {
-  void (*build[5])(lv_obj_t *) = {buildHome, buildControl, buildGps, buildNext, buildFollow};
+  void (*build[5])(lv_obj_t *) = {buildHome, buildScore, buildGps, buildNext, buildFollow};
   for (int i = 0; i < 5; i++) build[i](scr[i] = screen());
   status = label(lv_layer_top(), &lv_font_montserrat_16, WHITE, "");
   lv_label_set_recolor(status, true);
@@ -378,7 +669,7 @@ void uiBegin() {
 }
 
 void uiShow(UiScreen s) {
-  if (cur == UI_CONTROL && s != UI_CONTROL) driveSet(0, 0);
+  if (s == UI_SCORE && pi.hole > 0) sIdx = pi.hole - 1;  // start on the cart screen's hole
   cur = s;
   if (s == UI_NEXT) nextSetup();
   refresh();

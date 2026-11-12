@@ -3,11 +3,15 @@
 #pragma once
 #include <stdint.h>
 
+static const int MAX_HOLES = 36;
+
 // From the Pi's last ack (PROTOCOL.md); -1 = not known
 struct PiInfo {
   int hole = -1, next = -1;
   int yd[3] = {-1, -1, -1};  // front, center, back yards from the remote
   int cart = -1;             // yards from the remote to the cart
+  int holes = 0;             // the cart screen's scorecard; 0 = none
+  int8_t par[MAX_HOLES] = {}, sc[MAX_HOLES] = {};  // hole n at n - 1; 0 = no par / no score
   char trolley[12] = "";     // none, idle, driving, manual, stopped
   char res[64] = "";         // reply to the last command, and when it came
   bool resOk = false;
@@ -25,13 +29,13 @@ int fixSats();
 float fixAccM();
 bool gpsData();
 int batteryPct();
-void stopNow();                     // STOP burst; also ends manual driving
-void driveSet(int8_t v, int8_t w);  // hold-to-drive; 0, 0 = let go
+void stopNow();                     // STOP burst
 void sendNextTee();
+bool sendScore(int hole, int strokes);  // false: not linked, or one is still going out
 extern uint32_t stopPressed;        // nowMs() of the last STOP, 0 = none
 
 // ui.cpp: LVGL must be set up (display and touch) before uiBegin()
-enum UiScreen { UI_HOME, UI_CONTROL, UI_GPS, UI_NEXT, UI_FOLLOW };
+enum UiScreen { UI_HOME, UI_SCORE, UI_GPS, UI_NEXT, UI_FOLLOW };
 void uiBegin();
 void uiShow(UiScreen s);
 void uiTick();                      // every 250 ms: refresh what changes

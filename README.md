@@ -81,6 +81,8 @@ app falls back to drawn shapes.
   [BUILDING.md](BUILDING.md)). **Finish round** (top bar) asks before ending the round and keeps it in the
   round history; discarding a round without saving takes a second confirmation.
   Scores are saved on the Pi as you go, so a power cut doesn't lose them.
+  Scores can also be entered on the handheld remote's Score screen; they land
+  here within a second or two ([remote/README.md](remote/README.md)).
   **Past rounds** lists finished rounds, newest first, from every course; tap
   one to see its card. They're kept in `/var/lib/golf-map/rounds.jsonl` on the Pi.
 - **Settings:** GPS details (fix, satellites, accuracy, position), the handheld

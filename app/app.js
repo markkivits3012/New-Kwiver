@@ -774,17 +774,6 @@
     setInterval(() => { if (trolley) post("heartbeat", {}); updateTrolleyBar(); }, 1000);
   }
 
-  // The handheld remote's yardages and its "next tee" button go by the hole shown here.
-  function reportHole() {
-    if (!location.protocol.startsWith("http")) return;
-    fetch("/api/screen", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Trolley-Client": "1" },
-      body: JSON.stringify({ hole: holes[idx].no }),
-    }).catch(() => {});
-  }
-  setInterval(reportHole, 2000);
-
   function post(what, body) {
     return fetch(`/api/trolley/${what}`, {
       method: "POST",

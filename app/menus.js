@@ -3,7 +3,7 @@
 // switch course when the GPS is at another installed course, and the club
 // suggestion under the Center yardage. Talks to the server's /api/courses,
 // /api/course, /api/courses/hidden, /api/player, /api/round, /api/rounds and /api/bag (store.py),
-// and /api/remote (remote.py);
+// and /api/remote and /api/screen (remote.py);
 // reads the map's state through window.APP (end of app.js).
 (function () {
   "use strict";
@@ -717,6 +717,21 @@
     if (open === "settings" || open === "menu") draw();
   }, 1000);
 
+  // ---- the handheld remote ------------------------------------------------------------
+  // Its yardages and Next tee go by the hole shown here, and its Score screen by this
+  // card. Scores entered on it come back as edits; the round stays this screen's to save.
+  let started = false;
+  function reportScreen() {
+    if (!started || !location.protocol.startsWith("http")) return;
+    const s = round ? round.scores : Array(N).fill(null);
+    api("/api/screen", { hole: A.holes[A.hole()].no, par: A.holes.map((h, i) => par(i) || null), scores: s })
+      .then(r => (r.edits || []).forEach(e => {
+        const i = A.holes.findIndex(h => h.no === e.hole);
+        if (i >= 0) setScore(i, e.strokes);
+      }), () => {});
+  }
+  setInterval(reportScreen, 1000);
+
   // ---- start ---------------------------------------------------------------------------
   Promise.all([
     api("/api/courses").catch(() => null),
@@ -739,6 +754,7 @@
       else api("/api/round/finish", { save: true }).catch(() => {});
     }
     if (b) bag = b;
+    started = true; // the round is loaded: remote edits can't be lost under it
     badge();
     suggestClub();
     const f = A.fix();

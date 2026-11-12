@@ -19,8 +19,8 @@ float fixAccM() { return 3.8f; }
 bool gpsData() { return true; }
 int batteryPct() { return 87; }
 void stopNow() {}
-void driveSet(int8_t, int8_t) {}
 void sendNextTee() {}
+bool sendScore(int, int) { return true; }
 
 static const int W = 240, H = 280;
 static lv_color_t fb[W * H], buf[W * H];
@@ -36,6 +36,12 @@ int main(int argc, char **argv) {
   pi.hole = 6, pi.next = 7, pi.cart = 23;
   pi.yd[0] = 140, pi.yd[1] = 152, pi.yd[2] = 165;
   strcpy(pi.trolley, "idle");
+  // an 18-hole card, played through hole 5; the Score screen opens on hole 6
+  static const int8_t par[18] = {4, 5, 3, 4, 4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 4, 5};
+  static const int8_t sc[18] = {5, 5, 3, 6, 4, 5};
+  pi.holes = 18;
+  memcpy(pi.par, par, sizeof par);
+  memcpy(pi.sc, sc, sizeof sc);
 
   lv_init();
   static lv_disp_draw_buf_t db;

@@ -103,29 +103,35 @@ then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
 ## Using it
 
-![The remote's screens: Home, Control, GPS, Next tee, Follow](screens.png)
+![The remote's screens: Home, Score, GPS, Next tee, Follow](screens.png)
 
 (Drawn on a PC by the firmware's own screen code, pixel for pixel; the
 screen's rounded corners are approximate.)
 
 - **Top line, on every screen:** *Linked* (green) talks to the cart; *Finding
   cart* is on the hotspot but not answered yet; *No hotspot* can't see the
-  cart's Wi-Fi; *Not paired*. Then the remote's battery.
-- **STOP** is on every screen and acts the moment you touch it. The line under
-  the tiles shows *STOP sent*, then *Cart stopped* once the cart confirms.
-- **Home** is four tiles with STOP across the middle. Tap a tile and let go:
-  - **Control:** drive the cart by hand. Hold an arrow: forward, back (slower),
-    turn left, turn right. It moves only while your finger is on an arrow, and
-    stops within about half a second of letting go, sliding off the arrow, or
-    losing the link. The arrows are grey while the remote isn't linked.
+  cart's Wi-Fi; *Not paired*. Then the remote's battery. While the cart is
+  driving itself it says *Cart on its way*.
+- **STOP** is on every screen and acts the moment you touch it. The top line
+  shows *STOP sent*, then *Cart stopped* once the cart confirms.
+- **Home** is four icon tiles with a STOP sign where they meet. Tap a tile and
+  let go:
+  - **Score** (scorecard and pencil): the round on the cart's screen, opening
+    on the hole it shows. Swipe **up** for one more stroke, **down** for one
+    less; swipe **left** for the hole before, **right** for the hole after. A
+    hole with no score shows its par in grey: tap to enter par, or swipe from
+    there. The number turns green under par, amber for a bogey, red above.
+    Scores go to the cart's screen, which saves them in the round as if
+    entered there (*Sending to the cart...* until it has them). The tile shows
+    the round to par.
   - **GPS:** yards from where you're standing to the front, center and back of
     the green the cart's screen is showing, how far you are from the cart, and
     your GPS (satellites and a rough accuracy, *No GPS fix* or *No GPS data*).
-    The GPS tile shows the center yards too.
-  - **Next tee:** asks *Send cart to the HOLE 7 TEE?*; **GO** sends it, **CANCEL**
+    The GPS tile (map pin) shows the center yards too.
+  - **Next tee** (ball on a tee): asks *Send cart to the HOLE 7 TEE?*; **GO** sends it, **CANCEL**
     (or 8 s without an answer) doesn't. The cart's answer shows for a few
     seconds. The hole is the one after the hole on the cart's screen.
-  - **Follow:** greyed out; not built yet.
+  - **Follow** (walker): greyed out; not built yet.
 - **PWR key:** hold 2 s to switch off (on battery).
 
 ## Changing the screens
@@ -141,7 +147,7 @@ python remote/sim/render.py
 ```
 
 It compiles `ui.cpp` and LVGL for the PC (with stand-in GPS and link values:
-linked, hole 6, 152 yd) and writes [`screens.png`](screens.png). It needs
+linked, hole 6, 152 yd, a card scored through hole 6) and writes [`screens.png`](screens.png). It needs
 LVGL downloaded once (`pio pkg install` in `remote/`, or any `pio run`). The
 first run takes a minute; after that, a few seconds.
 
@@ -155,12 +161,12 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --mock-remote
 
 Open http://127.0.0.1:8080, then **Settings**: the Remote control card shows
 *Mock (testing)* with a position walking beside the cart. The mock only sends
-heartbeats; drive and next tee were tested with a scripted client against the
-mock trolley.
+heartbeats; drive, next tee and scores were tested with a scripted client
+against the mock trolley and the cart screen.
 
 ## What's only checked on real hardware
 
 The firmware compiles, but the screen, touch, GPS wiring, battery reading, the
 hotspot and the link over the air have only been tested in the PC simulator so
-far (the Pi side's protocol code is the same either way). Driving by hand has
-only moved the mock trolley.
+far (the Pi side's protocol code is the same either way). Swipes have only been
+tried as code, not on the touch panel.

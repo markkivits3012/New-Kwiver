@@ -25,7 +25,7 @@ HOTSPOT_IP = "10.42.0.1"          # NetworkManager shared mode; pi/hotspot.sh se
 HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")
 LINK_TIMEOUT_S = 3.0              # same as the trolley's screen heartbeat
 MAX_PENDING = 4
-MAX_JSON = 400
+MAX_JSON = 600
 KEY_FILE = "remote.key"
 MAX_MSG = 60                      # longest reply text the remote can show
 YD = 1.09361
@@ -62,6 +62,10 @@ def read_key(path):
 
 def _num(v, lo, hi):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi
+
+
+def _int(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
 def clean_fix(f):
@@ -110,15 +114,16 @@ class RemoteLink:
     """Listens for the remote. status() is what the Settings card shows.
 
     Hooks: on_stop(); on_drive(v, w); on_next_tee() -> (ok, msg);
-    trolley_state() -> "none"/"idle"/...; info(fix) -> extra ack fields
-    (hole, next, yd, cart: see PROTOCOL.md)."""
+    on_score(hole, strokes or None); trolley_state() -> "none"/"idle"/...;
+    info(fix) -> extra ack fields (hole, next, yd, cart, card: see PROTOCOL.md)."""
 
     def __init__(self, key_path, bind=HOTSPOT_IP, port=PORT, on_stop=None, trolley_state=None,
-                 any_source=False, key=None, on_drive=None, on_next_tee=None, info=None):
+                 any_source=False, key=None, on_drive=None, on_next_tee=None, on_score=None, info=None):
         self.key_path, self.bind, self.port = key_path, bind, port
         self.on_stop = on_stop or (lambda: None)
         self.on_drive = on_drive or (lambda v, w: None)
         self.on_next_tee = on_next_tee or (lambda: (False, "No trolley."))
+        self.on_score = on_score or (lambda hole, strokes: None)
         self.info = info or (lambda fix: {})
         self.trolley_state = trolley_state or (lambda: "none")
         self.any_source = any_source      # the PC mock talks over 127.0.0.1
@@ -218,6 +223,12 @@ class RemoteLink:
             if not (_num(v, -1, 1) and _num(w, -1, 1)):
                 return None
             self.on_drive(v, w)
+        elif k == "cmd" and msg.get("cmd") == "score":
+            # answered with an ack: its card shows the score once the screen has it
+            hole, n = msg.get("hole"), msg.get("strokes")
+            if not (_int(hole, 1, 99) and (n is None or _int(n, 1, 30))):
+                return None
+            self.on_score(hole, n)
         elif k == "cmd":
             if msg.get("cmd") != "goto" or msg.get("target") != "next_tee":
                 return {"k": "res", "seq": seq, "ok": False, "msg": "Unknown command."}

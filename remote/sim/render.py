@@ -22,7 +22,7 @@ REMOTE = os.path.dirname(HERE)
 LVGL = os.path.join(REMOTE, ".pio", "libdeps", "remote", "lvgl")
 OBJ = os.path.join(REMOTE, ".pio", "sim")
 W, H, CORNER = 240, 280, 36
-NAMES = ["Home", "Control", "GPS", "Next tee", "Follow"]
+NAMES = ["Home", "Score", "GPS", "Next tee", "Follow"]
 FLAGS = ["-DLV_CONF_INCLUDE_SIMPLE", "-I", os.path.join(REMOTE, "include"), "-I", LVGL,
          "-I", os.path.join(REMOTE, "src"), "-O1", "-w"]
 

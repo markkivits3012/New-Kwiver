@@ -1,6 +1,6 @@
 // Handheld remote for the golf cart: reads the BK-880 GPS, joins the Pi's
 // hotspot, sends a signed heartbeat with its position every second, and
-// carries STOP, hold-to-drive and "next tee" to the Pi. Wire format and session
+// carries STOP, "next tee" and scores to the Pi. Wire format and session
 // rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
@@ -22,7 +22,6 @@
 static const IPAddress PI_IP(10, 42, 0, 1);
 static const uint16_t PI_PORT = 8091;
 static const uint32_t SEND_MS = 1000;      // hello / heartbeat
-static const uint32_t DRIVE_MS = 200;      // repeat while an arrow is held; the Pi stops 0.6 s after the last
 static const uint32_t LINK_MS = 3000;      // no ack this long: link lost
 static const uint32_t REHELLO_MS = 10000;  // no ack this long: start a new session
 static const uint32_t FIX_STALE_MS = 3000;
@@ -52,10 +51,8 @@ char nonce[9] = "";
 uint32_t seq = 0, lastSend = 0, lastAck = 0;
 int stopLeft = 0;
 uint32_t nextStop = 0, stopPressed = 0;
-int8_t driveV = 0, driveW = 0;
-int letGoLeft = 0;       // "let go" (0, 0) drive messages still to send
-uint32_t lastDrive = 0;
 bool nextTeeDue = false;
+int scoreHole = 0, scoreStrokes = 0;  // a score to send; 0 = none
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
 uint32_t pwrDown = 0;
 
@@ -122,19 +119,15 @@ void stopNow() {
   stopLeft = STOP_COPIES;
   nextStop = 0;
   stopPressed = millis();
-  driveV = driveW = 0;
-  letGoLeft = 0;  // STOP already halts it
-}
-
-void driveSet(int8_t v, int8_t w) {
-  if (v == driveV && w == driveW) return;
-  bool was = driveV || driveW;
-  driveV = v, driveW = w;
-  lastDrive = 0;                   // send the change now
-  if (was && !v && !w) letGoLeft = 2;  // twice: UDP may drop one (the Pi's timeout is the backstop)
 }
 
 void sendNextTee() { nextTeeDue = true; }
+
+bool sendScore(int hole, int strokes) {
+  if (!linked() || scoreHole) return false;  // the UI tries again on its next tick
+  scoreHole = hole, scoreStrokes = strokes;
+  return true;
+}
 
 void sendHello() {
   snprintf(nonce, sizeof nonce, "%08lx", (unsigned long)esp_random());
@@ -163,10 +156,10 @@ void sendStop() {
   sendSigned(b);
 }
 
-void sendDrive(int v, int w) {
-  char b[96];
-  snprintf(b, sizeof b, "{\"k\":\"drive\",\"sid\":\"%s\",\"seq\":%lu,\"v\":%d,\"w\":%d}",
-           sid, (unsigned long)++seq, v, w);
+void sendScoreNow() {
+  char b[112];
+  snprintf(b, sizeof b, "{\"k\":\"cmd\",\"sid\":\"%s\",\"seq\":%lu,\"cmd\":\"score\",\"hole\":%d,\"strokes\":%d}",
+           sid, (unsigned long)++seq, scoreHole, scoreStrokes);
   sendSigned(b);
 }
 
@@ -182,7 +175,7 @@ int intOr(JsonVariantConst v) { return v.is<int>() ? v.as<int>() : -1; }
 void readReplies() {
   int n;
   while ((n = udp.parsePacket()) > 0) {
-    char buf[480];
+    char buf[640];
     n = udp.read(buf, sizeof buf - 1);
     if (n < 34 || buf[32] != ' ') continue;
     buf[n] = 0;
@@ -203,6 +196,10 @@ void readReplies() {
       pi.next = intOr(d["next"]);
       pi.cart = intOr(d["cart"]);
       for (int i = 0; i < 3; i++) pi.yd[i] = intOr(d["yd"][i]);
+      JsonArrayConst par = d["card"]["par"], sc = d["card"]["sc"];
+      pi.holes = min((int)par.size(), MAX_HOLES);
+      if ((int)sc.size() < pi.holes) pi.holes = 0;
+      for (int i = 0; i < pi.holes; i++) pi.par[i] = par[i] | 0, pi.sc[i] = sc[i] | 0;
     } else if (!strcmp(k, "res")) {
       lastAck = millis();
       strlcpy(pi.res, d["msg"] | "", sizeof pi.res);
@@ -222,14 +219,10 @@ void network() {
     stopLeft--;
     nextStop = millis() + STOP_GAP_MS;
   }
-  if (!sid[0]) driveV = driveW = 0, nextTeeDue = false;  // nothing moves the cart without a session
-  if ((driveV || driveW) && millis() - lastDrive >= DRIVE_MS) {
-    sendDrive(driveV, driveW);
-    lastDrive = millis();
-  } else if (letGoLeft && millis() - lastDrive >= 50) {
-    sendDrive(0, 0);
-    letGoLeft--;
-    lastDrive = millis();
+  if (!sid[0]) nextTeeDue = false, scoreHole = 0;  // nothing goes without a session
+  if (scoreHole) {
+    sendScoreNow();
+    scoreHole = 0;
   }
   if (nextTeeDue) {
     sendCmd();

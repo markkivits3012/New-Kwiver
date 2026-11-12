@@ -30,8 +30,11 @@ Trolley API (only when a trolley is configured; see trolley.py):
     POST /api/trolley/heartbeat  the screen is alive; the trolley stops without it
 Handheld remote (see remote.py):
     GET  /api/remote             link state, last seen, the remote's fix and battery
-    POST /api/screen             {"hole": n}: the hole the screen shows (the remote's
-                                 yardages and "next tee" use it)
+    POST /api/screen             {"hole": n, "par": [...], "scores": [...]}: the hole and
+                                 scorecard the screen shows, every second (the remote's
+                                 yardages, "next tee" and Score use it). Replies
+                                 {"edits": [{"hole", "strokes"}]}: scores entered on
+                                 the remote, for the screen to save into its round
 Course, player and scorecard API (saved under --log-dir; see store.py):
     GET  /api/courses            installed courses, which one is showing, hidden ones
     POST /api/courses/hidden     {"courses": [id, ...]}: take those off the course list
@@ -74,7 +77,9 @@ _lock = threading.Lock()
 _trolley = {"gate": None}
 _review = {"lib": None}
 _remote = {"link": None}
-_screen = {"hole": None, "t": 0.0}   # hole on the screen, for the remote
+# the screen's hole and scorecard, for the remote; edits: {hole no: strokes} from
+# the remote, waiting for the screen to save them (it owns the round)
+_screen = {"hole": None, "t": 0.0, "par": [], "sc": [], "edits": {}}
 SCREEN_STALE_S = 30
 _course = {"id": coursedir.DEFAULT}
 _state = {"store": None, "courses": [], "course": None}  # Store, coursedir.summary() of each installed course, the course showing
@@ -337,7 +342,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif route == "/api/bag":
             ok, msg = store.save_bag(body)
         elif route == "/api/screen":
-            ok, msg = set_screen_hole(body.get("hole"))
+            ok, msg = set_screen(body)
         elif route == "/api/trolley/heartbeat":
             gate.heartbeat()
             ok, msg = True, "ok"
@@ -382,11 +387,27 @@ def switch_course(cid):
     return True, "Switching course."
 
 
-def set_screen_hole(no):
-    if no not in [h["no"] for h in _state["course"]["holes"]]:
-        return False, "Unknown hole."
-    _screen.update(hole=no, t=time.time())
-    return True, "ok"
+def set_screen(body):
+    holes = _state["course"]["holes"]
+    no, par, sc = body.get("hole"), body.get("par"), body.get("scores")
+    ok = lambda a, lo, hi: (isinstance(a, list) and len(a) == len(holes)
+                            and all(v is None or (type(v) is int and lo <= v <= hi) for v in a))
+    if no not in [h["no"] for h in holes] or not ok(par, 2, 7) or not ok(sc, 1, 30):
+        return False, "Bad screen report."
+    with _lock:
+        edits, _screen["edits"] = _screen["edits"], {}
+        for n, v in edits.items():  # the screen saves these now; show them meanwhile
+            sc[n - 1] = v
+        _screen.update(hole=no, t=time.time(), par=par, sc=sc)
+    return True, {"edits": [{"hole": n, "strokes": v} for n, v in edits.items()]}
+
+
+def remote_score(no, strokes):
+    with _lock:
+        if not screen_hole() or no > len(_screen["sc"]):
+            return
+        _screen["edits"][no] = strokes
+        _screen["sc"][no - 1] = strokes
 
 
 def screen_hole():
@@ -425,19 +446,22 @@ def start_remote(args):
         """Ack extras: the screen's hole, the next one, yardages from the remote."""
         h, holes = screen_hole(), _state["course"]["holes"]
         if not h:
-            return {"hole": None, "next": None, "yd": None, "cart": None}
+            return {"hole": None, "next": None, "yd": None, "cart": None, "card": None}
         nxt = holes[(holes.index(h) + 1) % len(holes)]["no"]
         cart = _get_fix()
         return {"hole": h["no"], "next": nxt,
                 "yd": remote.green_yards((fix["lat"], fix["lon"]), h) if fix else None,
-                "cart": remote.yards_between(fix, cart) if fix and cart and time.time() - cart["t"] < 10 else None}
+                "cart": remote.yards_between(fix, cart) if fix and cart and time.time() - cart["t"] < 10 else None,
+                # holes are numbered 1..N, so hole n is at index n - 1; 0 = no par / no score
+                "card": {"par": [p or 0 for p in _screen["par"]], "sc": [v or 0 for v in _screen["sc"]]}}
 
     key = remote.mock_key() if args.mock_remote else None
     bind = args.remote_bind or ("127.0.0.1" if args.mock_remote else remote.HOTSPOT_IP)
     _remote["link"] = remote.RemoteLink(os.path.join(args.log_dir, remote.KEY_FILE), bind,
                                         on_stop=stop, trolley_state=trolley_state,
                                         any_source=args.mock_remote, key=key,
-                                        on_drive=drive, on_next_tee=next_tee, info=info)
+                                        on_drive=drive, on_next_tee=next_tee, on_score=remote_score,
+                                        info=info)
     if args.mock_remote:
         remote.MockRemote(key, remote.PORT, _get_fix)
 

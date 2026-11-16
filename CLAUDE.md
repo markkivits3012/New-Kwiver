@@ -15,6 +15,7 @@ Python server. **The Pi has no internet on the course.**
 | `app/` | Front end: `index.html`, `app.js` (map, holes, tees, next-hole prompt), `menus.js` (Menu / Score / Settings), `style.css` |
 | `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's UDP link) |
 | `remote/` | Handheld remote firmware (ESP32-S3, Arduino under PlatformIO); `PROTOCOL.md` is the wire format, keep it and `server/remote.py` in step; screens are LVGL in `src/ui.cpp`, check them with `remote/sim/render.py` |
+| `motor/` | Wheel motor controller firmware (NodeMCU/ESP8266 + two ZS-X11H boards, PlatformIO); fails safe on its own (commands time out) |
 | `courses/<id>/` | Every course except Tashua Knolls, which stays at the project root |
 | `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `hotspot.sh`, `golf-map.service` |
 | `tools/` | Course building (`new_course.py`, `build_all.py`, `build_course.py`, fetchers), `make_update.py` (USB package) |
@@ -94,6 +95,9 @@ The work PC can't reach the Pi over the network (SSH is blocked). Use a USB stic
 
 ## Workflow
 
+- **Start of a session: read [WORKLOG.md](WORKLOG.md)** (where work stands,
+  what's untested, what's next). Work happens on more than one computer and
+  chat history doesn't travel; at the end of a chunk of work, update it.
 - Commit only when asked; the user usually says "commit and pack" after testing
   a feature. Do both: commit, then build the USB package and verify its contents.
 - Keep README.md and BUILDING.md current when behaviour or file formats change.

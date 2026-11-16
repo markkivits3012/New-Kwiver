@@ -118,6 +118,10 @@ password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send the remote the
 (Drawn on a PC by the firmware's own screen code, pixel for pixel; the
 screen's rounded corners are approximate.)
 
+- **At power-on** the Kwiver logo shows for 6 seconds; tap to skip it. The
+  Wi-Fi and GPS start behind it, so linking isn't delayed, but there's no STOP
+  button until it's gone. To change it, replace `logo/kwiver-boot-240x280.png` (240×280)
+  and run `python remote/logo/make_logo.py`, which rewrites `src/logo.h`.
 - **Top line, on every screen:** *Linked* (green) talks to the cart; *Finding
   cart* means the Pi has joined the remote's Wi-Fi but hasn't answered yet;
   *No cart* means the Pi hasn't joined (cart off, out of range); *Not paired*. Then the remote's battery. While the cart is

@@ -17,6 +17,7 @@
 #include <mbedtls/md.h>
 
 #include "board.h"
+#include "logo.h"
 #include "remote.h"
 
 static const IPAddress PI_IP(10, 42, 0, 1);
@@ -111,10 +112,25 @@ void readGps() {
   }
 }
 
-int batteryPct() {
-  float v = analogReadMilliVolts(BAT_ADC) * 3 / 1000.0;
-  return constrain((int)((v - 3.3) / (4.15 - 3.3) * 100), 0, 100);
+// One ADC reading jumps a few percent (noise, and the load changing with Wi-Fi
+// and the backlight), so average 16 readings every 0.5 s, smooth that over about
+// half a minute, and move the number shown only when it's 2% off.
+float batV = 0;
+int batShown = -1;
+
+void readBattery() {
+  static uint32_t last = 0;
+  if (batV && millis() - last < 500) return;
+  last = millis();
+  uint32_t mv = 0;
+  for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(BAT_ADC);
+  float v = mv / 16 * 3 / 1000.0;
+  batV = batV ? batV + (v - batV) * 0.02 : v;  // first reading: take it as it is
+  int p = constrain((int)((batV - 3.3) / (4.15 - 3.3) * 100 + 0.5), 0, 100);
+  if (batShown < 0 || abs(p - batShown) >= 2 || p == 0 || p == 100) batShown = p;
 }
+
+int batteryPct() { return batShown < 0 ? 0 : batShown; }
 
 // ---- link -----------------------------------------------------------------------
 bool paired() { return isPaired; }
@@ -379,6 +395,34 @@ void powerKey() {
   }
 }
 
+// ---- startup logo (logo.h, made by ../logo/make_logo.py) ----------------------------------
+static const uint32_t LOGO_MS = 6000;
+uint32_t logoUntil = 0;  // 0 = gone
+
+void showLogo() {
+  static uint16_t line[LOGO_W];
+  int x = 0, y = 0;
+  for (int i = 0; i < LOGO_RUNS; i++) {
+    for (uint16_t n = LOGO[2 * i], c = LOGO[2 * i + 1]; n; n--) {
+      line[x++] = c;
+      if (x == LOGO_W) gfx->draw16bitRGBBitmap(0, y++, line, LOGO_W, 1), x = 0;
+    }
+  }
+}
+
+// Gone after LOGO_MS, or on a tap: once the finger lifts, so the tap doesn't
+// also land on a Home tile. Then LVGL draws the whole screen afresh.
+bool logoDone() {
+  static bool touched = false;
+  int16_t x, y;
+  bool down = touchRead(x, y);
+  touched |= down;
+  if (down || (millis() < logoUntil && !touched)) return false;
+  logoUntil = 0;
+  lv_obj_invalidate(lv_scr_act());
+  return true;
+}
+
 // ---- main -----------------------------------------------------------------------------
 void setup() {
   pinMode(SYS_EN, OUTPUT);
@@ -387,14 +431,16 @@ void setup() {
   Serial.begin(115200);
   GPS.begin(GPS_BAUDS[0], SERIAL_8N1, GPS_RX, GPS_TX);
   baudSince = millis();
+  readBattery();  // before the first screen is drawn
 
   gfx->begin();
   touchBegin();
-  lvBegin();
-  uiBegin();
-  lv_timer_handler();  // draw before the backlight comes on
+  showLogo();  // before the backlight comes on
   pinMode(LCD_BL, OUTPUT);
   digitalWrite(LCD_BL, HIGH);
+  logoUntil = millis() + LOGO_MS;
+  lvBegin();
+  uiBegin();  // drawn when the logo goes
 
   WiFi.persistent(false);  // the network comes from the pairing, not the core's saved config
   WiFi.mode(WIFI_AP);
@@ -406,11 +452,16 @@ void loop() {
   static uint32_t lastTick = millis(), lastUi = 0;
   serialCommand();
   readGps();
+  readBattery();
   lv_tick_inc(millis() - lastTick);
   lastTick = millis();
-  lv_timer_handler();  // reads touch (every 30 ms) and redraws what changed
   network();
   powerKey();
+  if (logoUntil && !logoDone()) {
+    delay(2);
+    return;
+  }
+  lv_timer_handler();  // reads touch (every 30 ms) and redraws what changed
   if (millis() - lastUi >= UI_MS) {
     lastUi = millis();
     uiTick();

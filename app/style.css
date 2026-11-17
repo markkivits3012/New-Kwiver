@@ -186,6 +186,15 @@ svg { display: block; }
 .cs.birdie, .stepval.birdie { color: #ff8a80; }
 .cs.bogey, .stepval.bogey { color: #8cc8ff; }
 .cs.double, .stepval.double { color: #b39dff; }
+/* scorecard marks on the card: circle birdie, double circle eagle or better,
+   square bogey, double square double bogey or worse. Sized in em so they fit
+   both the Score card and the smaller Past rounds card. */
+.cs.eagle, .cs.birdie, .cs.bogey, .cs.double { display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 1.2em; height: 1.2em; padding: 0 .06em; line-height: 1;
+  border: .06em solid currentColor; }
+.cs.eagle, .cs.birdie { border-radius: 50%; }
+.cs.bogey, .cs.double { border-radius: .06em; }
+.cs.eagle, .cs.double { outline: .06em solid currentColor; outline-offset: .07em; }
 .totals { display: flex; gap: 8px; }
 .totals div { flex: 1; padding: 6px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
   display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }

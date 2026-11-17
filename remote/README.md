@@ -106,16 +106,26 @@ To pair with a new key (a lost remote): on the Pi,
 `sudo rm /var/lib/golf-map/remote.key && sudo bash tashua-golf-map/pi/hotspot.sh <stick>`,
 then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
-**Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it
-20 s after switching the remote on. `STATUS` on the serial monitor shows
-`pi_joined=`. On the Pi, `nmcli connection show --active` should list
-`golfmap-remote`, and `nmcli device wifi list` should show the remote's network
-on channel 11. If it's listed but the Pi won't join, the remote has a different
-password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send the remote the
-`PAIR` line it prints. If the password is right and the signal strong but the
+**Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it up
+to a minute after switching the remote on. `STATUS` on the serial monitor shows
+`ap=` (1: the Wi-Fi driver says the network is up; the remote checks every 5 s
+and restarts it if not, counted in `ap_restarts=`), `txp=` (transmit power in
+quarter dBm), `pi_joined=`, and `up=` (seconds since the remote started) with
+`reset=` (why it last restarted). On the Pi, `nmcli connection show --active`
+should list `golfmap-remote`, and `nmcli device wifi list` should show the
+remote's network on channel 11. If it's listed but the Pi won't join, the remote
+has a different password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send
+the remote the `PAIR` line it prints. If the password is right and the signal strong but the
 Pi still can't join, the channel may be crowded (two smart bulbs on channel 6
 once locked the remote out of the Pi's old hotspot): set `AP_CHANNEL` in
 `src/main.cpp` to 1 or 6 and flash the remote again.
+
+**Network not listed anywhere (Pi or phone) though `ap=1`:** the radio has gone
+quiet. At full power (19.5–20 dBm) this board stops being heard within seconds
+while still receiving and reporting the network up, so the firmware runs it at
+15 dBm (`txp=60`). `SCAN` shows what the remote can hear (if it hears other
+networks, its receiver is fine); `TXP <quarter dBm>` tries another power until
+the next restart (34 = 8.5 dBm, 68 = 17 dBm).
 
 ## Using it
 

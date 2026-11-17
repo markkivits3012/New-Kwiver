@@ -4,7 +4,8 @@
 // rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
-// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS.
+// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS;
+// for Wi-Fi trouble, SCAN (what the radio hears) and TXP <quarter dBm> (until restart).
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
@@ -28,6 +29,11 @@ static const uint16_t PI_PORT = 8091;
 static const IPAddress MY_IP(10, 42, 0, 2);  // the Pi sets itself 10.42.0.1
 static const int AP_CHANNEL = 11;
 static const int AP_MAX_STATIONS = 1;        // only the Pi
+// At full power (19.5-20 dBm) this board's network goes off the air within seconds:
+// the radio still receives and reports the network up, but nothing hears it. Tested
+// beside the Pi: 8.5 to 17 dBm all fine, 19.5 dropped in 10 s, 20 never seen.
+static const wifi_power_t AP_TX_POWER = WIFI_POWER_15dBm;
+static const uint32_t AP_CHECK_MS = 5000;    // restart the network if it isn't on the air
 static const uint32_t SEND_MS = 1000;      // hello / heartbeat
 static const uint32_t LINK_MS = 3000;      // no ack this long: link lost
 static const uint32_t REHELLO_MS = 10000;  // no ack this long: start a new session
@@ -52,6 +58,8 @@ PiInfo pi;
 String ssid, pass;
 uint8_t key[16];
 bool isPaired = false;
+volatile bool apOn = false;  // set by the Wi-Fi driver's AP start / stop events
+uint32_t apStarted = 0, apRestarts = 0;
 
 char sid[17] = "";       // session from the Pi's welcome; empty = say hello
 char nonce[9] = "";
@@ -135,6 +143,7 @@ int batteryPct() { return batShown < 0 ? 0 : batShown; }
 // ---- link -----------------------------------------------------------------------
 bool paired() { return isPaired; }
 bool wifiUp() { return WiFi.softAPgetStationNum() > 0; }  // the Pi has joined
+void startAp();
 bool linked() { return sid[0] && lastAck && millis() - lastAck < LINK_MS; }
 
 void stopNow() {
@@ -276,11 +285,31 @@ void loadPairing() {
   isPaired = ssid.length() && parseKey(prefs.getString("key", ""), key);
   prefs.end();
   sid[0] = 0;
+  startAp();
+}
+
+void startAp() {
   WiFi.softAPdisconnect(true);
+  apStarted = millis();
   if (!isPaired) return;
   WiFi.softAPConfig(MY_IP, MY_IP, IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(ssid.c_str(), pass.c_str(), AP_CHANNEL, 0, AP_MAX_STATIONS))
     Serial.println("ERR Wi-Fi network didn't start");
+  WiFi.setTxPower(AP_TX_POWER);
+}
+
+// Belt and braces: if the Wi-Fi driver reports the network stopped, start it again.
+// (It can't tell when the radio goes quiet; that was the transmit power, above.)
+bool apRunning() { return apOn && (WiFi.getMode() & WIFI_MODE_AP) && WiFi.softAPSSID() == ssid; }
+
+void keepAp() {
+  static uint32_t lastCheck = 0;
+  if (!isPaired || millis() - apStarted < AP_CHECK_MS || millis() - lastCheck < AP_CHECK_MS) return;
+  lastCheck = millis();
+  if (apRunning()) return;
+  apRestarts++;
+  Serial.printf("WARN Wi-Fi network not on the air, restarting (%lu)\n",(unsigned long)apRestarts);
+  startAp();
 }
 
 void serialCommand() {
@@ -315,12 +344,24 @@ void serialCommand() {
       prefs.end();
       loadPairing();
       Serial.println("OK unpaired");
+    } else if (line == "SCAN") {  // diagnostic: can the radio hear anything?
+      WiFi.mode(WIFI_AP_STA);
+      int n = WiFi.scanNetworks();
+      Serial.printf("SCAN %d networks\n", n);
+      for (int i = 0; i < n && i < 12; i++)
+        Serial.printf("  ch=%d rssi=%d %s\n", WiFi.channel(i), WiFi.RSSI(i), WiFi.SSID(i).c_str());
+      WiFi.scanDelete();
+      WiFi.mode(WIFI_AP);
+    } else if (line.startsWith("TXP ")) {  // diagnostic, until restart: power in quarter dBm (60 = 15 dBm)
+      WiFi.setTxPower((wifi_power_t)constrain(line.substring(4).toInt(), 8, 80));
+      Serial.printf("OK txp=%d\n", (int)WiFi.getTxPower());
     } else if (line == "STATUS") {
-      Serial.printf("paired=%d ssid=%s ch=%d pi_joined=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%%\n",
-                    isPaired, ssid.c_str(), AP_CHANNEL, wifiUp(), linked(), pi.trolley, pi.hole,
-                    (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct());
+      Serial.printf("paired=%d ssid=%s ch=%d ap=%d ap_restarts=%lu txp=%d pi_joined=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%% up=%lus reset=%d\n",
+                    isPaired, ssid.c_str(), AP_CHANNEL, apRunning(), (unsigned long)apRestarts, (int)WiFi.getTxPower(), wifiUp(), linked(), pi.trolley, pi.hole,
+                    (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct(),
+                    (unsigned long)(millis() / 1000), (int)esp_reset_reason());
     } else if (line.length()) {
-      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS");
+      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN, TXP <quarter dBm>");
     }
     line = "";
   }
@@ -443,6 +484,10 @@ void setup() {
   uiBegin();  // drawn when the logo goes
 
   WiFi.persistent(false);  // the network comes from the pairing, not the core's saved config
+  WiFi.onEvent([](arduino_event_id_t e, arduino_event_info_t) {
+    if (e == ARDUINO_EVENT_WIFI_AP_START) apOn = true;
+    if (e == ARDUINO_EVENT_WIFI_AP_STOP) apOn = false;
+  });
   WiFi.mode(WIFI_AP);
   udp.begin(PI_PORT);
   loadPairing();
@@ -455,6 +500,7 @@ void loop() {
   readBattery();
   lv_tick_inc(millis() - lastTick);
   lastTick = millis();
+  keepAp();
   network();
   powerKey();
   if (logoUntil && !logoDone()) {

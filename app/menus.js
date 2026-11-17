@@ -14,6 +14,7 @@
   const HERE_M = 300;          // within this of a course's box counts as "at" it
   const DETECT_EVERY_MS = 20000;
   const SAVE_DELAY_MS = 400;   // score taps are saved after this pause
+  const SCORE_IDLE_MS = 15000; // Score / Past rounds untouched this long: back to the map
   const HIST_PAGE = 4;         // past rounds listed per page
   const COURSE_PAGE = 4;       // courses listed per page on the Menu
   const FIND_LEN = 20;
@@ -220,7 +221,17 @@
     open = which;
     $("sheet").hidden = !which;
     draw();
+    armIdle();
   }
+  // Scores go in between shots, then the player wants the map and yardages back
+  // without hunting for the close button. A question on screen (End round?) waits.
+  let idleTimer = null;
+  function armIdle() {
+    clearTimeout(idleTimer);
+    if (open !== "score" && open !== "history") return;
+    idleTimer = setTimeout(() => ($("modal").hidden ? show(null) : armIdle()), SCORE_IDLE_MS);
+  }
+  document.addEventListener("pointerdown", armIdle, true);  // any touch counts as activity
   function draw() {
     if (!open) return;
     $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag" }[open];

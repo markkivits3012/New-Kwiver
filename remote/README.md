@@ -103,9 +103,11 @@ To pair with a new key (a lost remote): on the Pi,
 `sudo rm /var/lib/golf-map/remote.key && sudo bash tashua-golf-map/pi/hotspot.sh <stick>`,
 then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
-**Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it
-20 s after switching the remote on. `STATUS` on the serial monitor shows
-`pi_joined=`. On the Pi, `nmcli connection show --active` should list
+**Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it up
+to a minute after switching the remote on. `STATUS` on the serial monitor shows
+`ap=` (1: the remote's network is on the air; the remote checks every 5 s and
+restarts it if not, counted in `ap_restarts=`), `pi_joined=`, and `up=` (seconds
+since the remote started) with `reset=` (why it last restarted). On the Pi, `nmcli connection show --active` should list
 `golfmap-remote`, and `nmcli device wifi list` should show the remote's network
 on channel 11. If it's listed but the Pi won't join, the remote has a different
 password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send the remote the

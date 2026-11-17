@@ -105,13 +105,21 @@ then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
 **Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it up
 to a minute after switching the remote on. `STATUS` on the serial monitor shows
-`ap=` (1: the remote's network is on the air; the remote checks every 5 s and
-restarts it if not, counted in `ap_restarts=`), `pi_joined=`, and `up=` (seconds
-since the remote started) with `reset=` (why it last restarted). On the Pi, `nmcli connection show --active` should list
-`golfmap-remote`, and `nmcli device wifi list` should show the remote's network
-on channel 11. If it's listed but the Pi won't join, the remote has a different
-password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send the remote the
-`PAIR` line it prints.
+`ap=` (1: the Wi-Fi driver says the network is up; the remote checks every 5 s
+and restarts it if not, counted in `ap_restarts=`), `txp=` (transmit power in
+quarter dBm), `pi_joined=`, and `up=` (seconds since the remote started) with
+`reset=` (why it last restarted). On the Pi, `nmcli connection show --active`
+should list `golfmap-remote`, and `nmcli device wifi list` should show the
+remote's network on channel 11. If it's listed but the Pi won't join, the remote
+has a different password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send
+the remote the `PAIR` line it prints.
+
+**Network not listed anywhere (Pi or phone) though `ap=1`:** the radio has gone
+quiet. At full power (19.5–20 dBm) this board stops being heard within seconds
+while still receiving and reporting the network up, so the firmware runs it at
+15 dBm (`txp=60`). `SCAN` shows what the remote can hear (if it hears other
+networks, its receiver is fine); `TXP <quarter dBm>` tries another power until
+the next restart (34 = 8.5 dBm, 68 = 17 dBm).
 
 ## Using it
 

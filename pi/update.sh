@@ -35,10 +35,14 @@ cp -r "$SRC/app" "$SRC/server" "$DEST.new/"
 install -m 0755 "$SRC/pi/kiosk.sh" "$DEST.new/kiosk.sh"
 chown -R root:root "$DEST.new"
 chmod -R u=rwX,go=rX "$DEST.new"   # service user can read, not write
+# On disk before the swap: a power cut soon after an update once left every
+# copied file empty (ext4 hadn't written them yet) and the map wouldn't start.
+sync
 rm -rf "$DEST.old"
 mv "$DEST" "$DEST.old"
 mv "$DEST.new" "$DEST"
 rm -rf "$DEST.old"
+sync
 
 echo "== map server"
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service

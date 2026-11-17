@@ -74,7 +74,9 @@ app falls back to drawn shapes.
   banner) without deleting them; tap a hidden one there to bring it back.
 - **Score:** set your handicap index (HCP), then tap − / + in the bar along the
   bottom for each hole (the first tap starts from par); ‹ › or a tap on the card
-  changes hole. It opens on the hole the GPS puts the cart
+  changes hole. The card marks each score the usual way: double circle eagle
+  or better, circle birdie, square bogey, double square double bogey or worse
+  (also on Past rounds). It opens on the hole the GPS puts the cart
   on (the hole on screen without a fix). At a tee, with that hole and the one
   before still blank, it opens on the hole just finished. It shows gross, to par and net (with a
   course's `scorecard.json`, net counts handicap strokes hole by hole; see

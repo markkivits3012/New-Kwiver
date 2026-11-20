@@ -138,21 +138,26 @@ screen's rounded corners are approximate.)
   Wi-Fi and GPS start behind it, so linking isn't delayed, but there's no STOP
   button until it's gone. To change it, replace `logo/kwiver-boot-240x280.png` (240×280)
   and run `python remote/logo/make_logo.py`, which rewrites `src/logo.h`.
-- **Top line, on every screen:** *Linked* (green) talks to the cart; *Finding
+- **Top line, on Home only** (the other screens use the room): *Linked* (green) talks to the cart; *Finding
   cart* means the Pi has joined the remote's Wi-Fi but hasn't answered yet;
   *No cart* means the Pi hasn't joined (cart off, out of range); *Not paired*. Then the remote's battery. While the cart is
   driving itself it says *Cart on its way*.
-- **STOP** is on every screen and acts the moment you touch it. The top line
-  shows *STOP sent*, then *Cart stopped* once the cart confirms.
+- **STOP** is on every screen and acts the moment you touch it. On Home the
+  top line shows *STOP sent*, then *Cart stopped* once the cart
+  confirms.
 - **Home** is four icon tiles with a STOP sign where they meet. Tap a tile and
   let go:
   - **Score** (scorecard and pencil): the round on the cart's screen, opening
-    on the hole it shows. Swipe **up** for one more stroke, **down** for one
-    less; swipe **left** for the next hole, **right** for the hole before. A
-    hole with no score shows its par in grey: tap to enter par, or swipe from
-    there. The number turns green under par, amber for a bogey, red above.
+    on the hole it shows. The bar at the top has a green and flag, the hole
+    and its par, and the round so far (*+4 thru 6 (28)*: to par, holes
+    played, strokes). The big number is the hole's score, with arrows round it
+    for the swipes: **up** for one more stroke, **down** for one less, **left**
+    for the next hole, **right** for the hole before. A hole with no score
+    shows its par in grey: tap to enter par, or swipe from there. The number
+    is gold for par, green under, orange for a bogey, red above. **BACK** goes
+    home; STOP sits beside it.
     Scores go to the cart's screen, which saves them in the round as if
-    entered there (*Sending to the cart...* until it has them). The tile shows
+    entered there; the bar says so if one can't be sent. The tile shows
     the round to par.
   - **GPS:** yards from where you're standing to the front, center and back of
     the green the cart's screen is showing, how far you are from the cart, and
@@ -166,7 +171,9 @@ screen's rounded corners are approximate.)
 
 ## Changing the screens
 
-Edit [`src/ui.cpp`](src/ui.cpp), then draw it on the PC without flashing:
+Edit [`src/ui.cpp`](src/ui.cpp), then draw it on the PC without flashing. (The
+Score screen's big digits are [`src/font_score.c`](src/font_score.c), made by
+`python remote/fonts/make_score_font.py`, which needs Pillow.)
 
 ```bash
 python -m pip install ziglang

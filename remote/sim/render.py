@@ -4,7 +4,7 @@
     python remote/sim/render.py                 # -> remote/screens.png
     python remote/sim/render.py out.png
 
-Compiles src/ui.cpp, sim/render.cpp and LVGL (from PlatformIO's download in
+Compiles src/ui.cpp, src/font_score.c, sim/render.cpp and LVGL (from PlatformIO's download in
 .pio/libdeps; run `pio pkg install` in remote/ once) with zig, a C/C++ compiler
 that installs with pip:  python -m pip install ziglang
 The screen's rounded corners are drawn approximately.
@@ -49,6 +49,9 @@ def build():
 
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         objs = list(ex.map(cc, srcs))
+    font = os.path.join(OBJ, "font_score.o")  # the Score screen's big digits
+    zig("cc", "-c", os.path.join(REMOTE, "src", "font_score.c"), "-o", font, *FLAGS)
+    objs.append(font)
     exe = os.path.join(OBJ, "render.exe")
     zig("c++", "-std=c++17", os.path.join(HERE, "render.cpp"), os.path.join(REMOTE, "src", "ui.cpp"),
         *objs, "-o", exe, *FLAGS)

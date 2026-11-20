@@ -1,11 +1,13 @@
 // The remote's screens, drawn with LVGL on the 240x280 LCD:
 //   Home     four icon tiles (Score, Follow, GPS, Next tee) round an octagonal STOP
-//   Score    the cart screen's scorecard: swipe up/down to change the score,
-//            left for the next hole, right for the hole before
+//   Score    the cart screen's scorecard: a header with the hole, its par and the
+//            round so far, then a big score between four arrows: swipe up/down
+//            to change it, left for the next hole, right for the hole before
 //   GPS      front/center/back yards to the green on the cart's screen, and to the cart
 //   Next tee asks "Send the cart to hole N tee?" before anything moves
 //   Follow   not built yet
 // STOP is on every screen and acts on touch-down; everything else on release.
+// The status line (link, battery) shows on Home only.
 // Buttons get a top-lit gradient, a light top edge and a drop shadow, and sink
 // when pressed. Icons are drawn from shapes, so they stay sharp at any size.
 // sim/render.py builds this file on a PC to draw the screens.
@@ -30,13 +32,15 @@ static const Tone T_NEXT = {0xF5A33A, 0xA0570B, 0xFFD69A};
 static const Tone T_STOP = {0xFF5560, 0xB0101B, 0xFFC2C6};
 static const Tone T_GREY = {0x4E5861, 0x262C31, 0x87929C};
 static const uint32_t BG_TOP = 0x16281E, BG_BOTTOM = 0x050907, WHITE = 0xFFFFFF, MUTED = 0xA7B3AC,
-                      AMBER = 0xFFC24D, GREEN = 0x52E592, RED = 0xFF6066, CHIP = 0x1C2B23;
+                      AMBER = 0xFFC24D, GREEN = 0x52E592, RED = 0xFF6066, CHIP = 0x1C2B23,
+                      GOLD = 0xFFCC00, ORANGE = 0xFF8A2A;
+LV_FONT_DECLARE(font_score);  // the big digits: fonts/make_score_font.py
 
 static lv_obj_t *scr[5];
 static UiScreen cur = UI_HOME;
 static lv_obj_t *status;                                       // on the top layer: every screen
 static lv_obj_t *scoreSub, *gpsSub, *nextSub;                  // home
-static lv_obj_t *sHole, *sPar, *sNum, *sWord, *sUp, *sDown, *sPrev, *sNext, *sLine;  // score
+static lv_obj_t *sHole, *sPar, *sSum, *sNum, *sUp, *sDown, *sPrev, *sNext;  // score
 static lv_obj_t *gHole, *gCenter, *gFront, *gBack, *gInfo;     // gps
 static lv_obj_t *nAsk, *nAskHole, *nMsgBox, *nMsg;             // next tee
 enum Phase { ASK, NO_LINK, SENT, DONE };
@@ -117,7 +121,7 @@ static void show(lv_obj_t *o, bool on) {
 // ---- icons ----------------------------------------------------------------------------------
 // Drawn on a 56-unit grid, scaled to the object's size, twice: a soft shadow,
 // then white. "cut" is the tile's colour, for holes and gaps in the shape.
-enum Icon { I_SCORE, I_FOLLOW, I_GPS, I_NEXT };
+enum Icon { I_SCORE, I_FOLLOW, I_GPS, I_NEXT, I_FLAG };
 struct IconSpec { Icon icon; uint32_t cut; };
 
 struct Pen {
@@ -201,6 +205,15 @@ static void drawShape(const Pen &p, const IconSpec &s) {
       line(p, 52, 27, 44, 37, 4.5f);
       break;
     }
+    case I_FLAG: {  // a green with the hole and the flag in it
+      disc(p, 20, 41, 15, 0x2FA84A);
+      disc(p, 37, 43, 13, 0x2FA84A);
+      if (!p.shadow) box(p, 24, 45, 34, 49, 2, 0, 0x0A1F0E);
+      line(p, 29, 47, 29, 5, 3.5f);
+      static const float flag[3][2] = {{30, 3}, {52, 11}, {30, 20}};
+      poly(p, flag, 3, 0xFF3B3B);
+      break;
+    }
     case I_FOLLOW: {  // someone walking
       disc(p, 31, 8, 6.5f);
       line(p, 30, 19, 26, 34, 7);
@@ -252,16 +265,14 @@ static void onGo(lv_event_t *e) {
 
 static void stopButton(lv_obj_t *b) { lv_obj_add_event_cb(b, onStop, LV_EVENT_PRESSED, NULL); }
 
-// the wide STOP at the bottom of the Score, GPS, Next tee and Follow screens
-static void stopBar(lv_obj_t *s) {
-  lv_obj_t *b = textButton(s, 12, 222, 216, 46, T_STOP, &lv_font_montserrat_28, "STOP");
-  lv_obj_set_style_radius(b, 16, 0);
-  stopButton(b);
-}
-
-static void backButton(lv_obj_t *s) {
-  lv_obj_t *b = textButton(s, 10, 32, 82, 36, T_GREY, &lv_font_montserrat_16, LV_SYMBOL_LEFT " Back");
-  lv_obj_add_event_cb(b, onGo, LV_EVENT_CLICKED, (void *)UI_HOME);
+// BACK and STOP side by side at the bottom of every screen but Home, same size everywhere
+static void backStopBar(lv_obj_t *s) {
+  lv_obj_t *back = textButton(s, 8, 222, 104, 46, T_GREY, &lv_font_montserrat_24, "BACK");
+  lv_obj_set_style_radius(back, 16, 0);
+  lv_obj_add_event_cb(back, onGo, LV_EVENT_CLICKED, (void *)UI_HOME);
+  lv_obj_t *stop = textButton(s, 118, 222, 114, 46, T_STOP, &lv_font_montserrat_24, "STOP");
+  lv_obj_set_style_radius(stop, 16, 0);
+  stopButton(stop);
 }
 
 // ---- home --------------------------------------------------------------------------------------
@@ -355,52 +366,8 @@ static void syncScores() {
   }
 }
 
-static const char *toParWord(int d) {
-  static const char *under[] = {"Par", "Birdie", "Eagle", "Albatross"};
-  static const char *over[] = {"Par", "Bogey", "Double bogey", "Triple bogey"};
-  static char b[16];
-  if (d <= 0 && d >= -3) return under[-d];
-  if (d > 0 && d <= 3) return over[d];
-  snprintf(b, sizeof b, "%+d", d);
-  return b;
-}
-
-static void drawScore() {
-  int n = holes();
-  if (!n) {
-    lv_label_set_text(sHole, "");
-    lv_label_set_text(sPar, "");
-    lv_label_set_text(sNum, "--");
-    lv_obj_set_style_text_color(sNum, hex(MUTED), 0);
-    lv_label_set_text(sWord, linked() ? "The cart's screen isn't on." : "Not linked to the cart.");
-    lv_obj_set_style_text_color(sWord, hex(AMBER), 0);
-    lv_label_set_text(sLine, "");
-    lv_obj_t *hints[] = {sUp, sDown, sPrev, sNext};
-    for (lv_obj_t *o : hints) show(o, false);
-    return;
-  }
-  if (sIdx >= n) sIdx = n - 1;
-  int p = parOf(sIdx), v = scoreOf(sIdx);
-  lv_label_set_text_fmt(sHole, "Hole %d", sIdx + 1);
-  if (p) lv_label_set_text_fmt(sPar, "Par %d", p);
-  else lv_label_set_text(sPar, "");
-  show(sPrev, sIdx > 0);
-  show(sNext, sIdx < n - 1);
-  show(sUp, true);
-  show(sDown, true);
-  if (v) {
-    lv_label_set_text_fmt(sNum, "%d", v);
-    int d = p ? v - p : 0;
-    lv_obj_set_style_text_color(sNum, hex(!p || d == 0 ? WHITE : d < 0 ? GREEN : d == 1 ? AMBER : RED), 0);
-    lv_label_set_text(sWord, p ? toParWord(d) : "");
-    lv_obj_set_style_text_color(sWord, hex(WHITE), 0);
-  } else {  // nothing yet: offer par
-    lv_label_set_text_fmt(sNum, "%d", p ? p : 4);
-    lv_obj_set_style_text_color(sNum, hex(0x5E6B64), 0);
-    lv_label_set_text(sWord, "Tap for par");
-    lv_obj_set_style_text_color(sWord, hex(MUTED), 0);
-  }
-  // the round so far, or how the save is going
+// the round so far, e.g. "+3 thru 7 (31)"
+static void drawSummary(int n) {
   int strokes = 0, over = 0, played = 0;
   bool allPar = true;
   for (int i = 0; i < n; i++) {
@@ -410,23 +377,54 @@ static void drawScore() {
     if (parOf(i)) over += s - parOf(i);
     else allPar = false;
   }
-  uint32_t c = MUTED;
-  if (pend[sIdx]) {
-    lv_label_set_text(sLine, linked() ? "Sending to the cart..." : "Saved here: not linked");
-    c = linked() ? MUTED : AMBER;
-  } else if (lostAt && nowMs() - lostAt < RESULT_MS) {
-    lv_label_set_text(sLine, "Not saved: the cart didn't take it");
-    c = AMBER;
-  } else if (!played) {
-    lv_label_set_text(sLine, "No scores yet");
-  } else if (allPar && over) {
-    lv_label_set_text_fmt(sLine, "Total %d (%+d), %d hole%s", strokes, over, played, played == 1 ? "" : "s");
-  } else if (allPar) {
-    lv_label_set_text_fmt(sLine, "Total %d (E), %d hole%s", strokes, played, played == 1 ? "" : "s");
-  } else {
-    lv_label_set_text_fmt(sLine, "Total %d, %d hole%s", strokes, played, played == 1 ? "" : "s");
+  if (!played) lv_label_set_text(sSum, "No scores yet");
+  else if (!allPar) lv_label_set_text_fmt(sSum, "%d thru %d", strokes, played);
+  else if (over) lv_label_set_text_fmt(sSum, "%+d thru %d (%d)", over, played, strokes);
+  else lv_label_set_text_fmt(sSum, "E thru %d (%d)", played, strokes);
+}
+
+static void drawScore() {
+  int n = holes();
+  lv_obj_t *arrows[] = {sUp, sDown, sPrev, sNext};
+  if (!n) {
+    lv_label_set_text(sHole, "");
+    lv_label_set_text(sPar, "");
+    lv_label_set_text(sNum, "--");
+    lv_obj_set_style_text_color(sNum, hex(MUTED), 0);
+    lv_label_set_text(sSum, linked() ? "The cart's screen isn't on" : "Not linked to the cart");
+    lv_obj_set_style_text_color(sSum, hex(AMBER), 0);
+    for (lv_obj_t *o : arrows) show(o, false);
+    return;
   }
-  lv_obj_set_style_text_color(sLine, hex(c), 0);
+  if (sIdx >= n) sIdx = n - 1;
+  int p = parOf(sIdx), v = scoreOf(sIdx);
+  lv_label_set_text_fmt(sHole, "%d", sIdx + 1);
+  if (p) lv_label_set_text_fmt(sPar, "Par %d", p);
+  else lv_label_set_text(sPar, "");
+  show(sPrev, sIdx > 0);
+  show(sNext, sIdx < n - 1);
+  show(sUp, true);
+  show(sDown, true);
+  if (v) {
+    lv_label_set_text_fmt(sNum, "%d", v);
+    int d = p ? v - p : 0;
+    lv_obj_set_style_text_color(sNum, hex(d == 0 ? GOLD : d < 0 ? GREEN : d == 1 ? ORANGE : RED), 0);
+  } else {  // nothing yet: par in grey, a tap enters it
+    lv_label_set_text_fmt(sNum, "%d", p ? p : 4);
+    lv_obj_set_style_text_color(sNum, hex(0x5E6B64), 0);
+  }
+  // the round so far, or how the save is going
+  uint32_t c = WHITE;
+  if (pend[sIdx] && !linked()) {
+    lv_label_set_text(sSum, "Saved here: not linked");
+    c = AMBER;
+  } else if (lostAt && nowMs() - lostAt < RESULT_MS) {
+    lv_label_set_text(sSum, "Not saved: the cart didn't take it");
+    c = AMBER;
+  } else {
+    drawSummary(n);
+  }
+  lv_obj_set_style_text_color(sSum, hex(c), 0);
 }
 
 static void onScoreSwipe(lv_event_t *) {
@@ -449,38 +447,80 @@ static void onScoreTap(lv_event_t *) {
   drawScore();
 }
 
+// A triangle filling its object, pointing the way in the user data. Drawn
+// for "up" in (across, along) units, then turned.
+static void onArrowDraw(lv_event_t *e) {
+  lv_obj_t *o = lv_event_get_target(e);
+  lv_dir_t dir = (lv_dir_t)(intptr_t)lv_event_get_user_data(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  int w = lv_area_get_width(&a) - 1, h = lv_area_get_height(&a) - 1;
+  static const float head[3][2] = {{0.5f, 0}, {1, 1}, {0, 1}};
+  auto pt = [&](const float *u) -> lv_point_t {
+    float x = u[0], y = u[1];
+    switch (dir) {
+      case LV_DIR_BOTTOM: y = 1 - y; break;
+      case LV_DIR_LEFT: x = u[1], y = u[0]; break;
+      case LV_DIR_RIGHT: x = 1 - u[1], y = u[0]; break;
+      default: break;
+    }
+    return {(lv_coord_t)(a.x1 + x * w + 0.5f), (lv_coord_t)(a.y1 + y * h + 0.5f)};
+  };
+  lv_draw_rect_dsc_t d;
+  lv_draw_rect_dsc_init(&d);
+  d.bg_color = hex(WHITE), d.bg_opa = LV_OPA_COVER;
+  lv_point_t q[3];
+  for (int i = 0; i < 3; i++) q[i] = pt(head[i]);
+  lv_draw_polygon(lv_event_get_draw_ctx(e), &d, q, 3);
+}
+
+// the arrows only show the swipes: the whole screen takes them
+static lv_obj_t *arrow(lv_obj_t *s, lv_dir_t dir, int x, int y, int w, int h) {
+  lv_obj_t *o = lv_obj_create(s);
+  lv_obj_remove_style_all(o);
+  lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, w, h);
+  lv_obj_add_event_cb(o, onArrowDraw, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)dir);
+  return o;
+}
+
 static void buildScore(lv_obj_t *s) {
-  backButton(s);
-  sHole = label(s, &lv_font_montserrat_24, WHITE, "");
-  lv_obj_align(sHole, LV_ALIGN_TOP_RIGHT, -16, 30);
-  sPar = label(s, &lv_font_montserrat_16, MUTED, "");
-  lv_obj_align(sPar, LV_ALIGN_TOP_RIGHT, -16, 58);
-  // the arrows only hint at the swipes: the whole screen takes them
-  sUp = label(s, &lv_font_montserrat_20, MUTED, LV_SYMBOL_UP);
-  lv_obj_align(sUp, LV_ALIGN_TOP_MID, 0, 80);
-  sNum = label(s, &lv_font_montserrat_48, WHITE, "");
-  lv_obj_align(sNum, LV_ALIGN_TOP_MID, 0, 102);
-  sDown = label(s, &lv_font_montserrat_20, MUTED, LV_SYMBOL_DOWN);
-  lv_obj_align(sDown, LV_ALIGN_TOP_MID, 0, 156);
-  sPrev = label(s, &lv_font_montserrat_28, MUTED, LV_SYMBOL_LEFT);
-  lv_obj_align(sPrev, LV_ALIGN_TOP_LEFT, 18, 112);
-  sNext = label(s, &lv_font_montserrat_28, MUTED, LV_SYMBOL_RIGHT);
-  lv_obj_align(sNext, LV_ALIGN_TOP_RIGHT, -18, 112);
-  sWord = label(s, &lv_font_montserrat_16, WHITE, "");
-  lv_obj_align(sWord, LV_ALIGN_TOP_MID, 0, 180);
-  sLine = label(s, &lv_font_montserrat_14, MUTED, "");
-  lv_obj_align(sLine, LV_ALIGN_TOP_MID, 0, 201);
+  static const IconSpec flag = {I_FLAG, T_GREY.bottom};
+  lv_obj_t *hdr = lv_obj_create(s);  // hole, par and the round so far
+  raised(hdr, T_GREY, 14);
+  lv_obj_clear_flag(hdr, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_pad_all(hdr, 0, 0);
+  lv_obj_set_pos(hdr, 10, 8);
+  lv_obj_set_size(hdr, 220, 52);
+  lv_obj_align(icon(hdr, &flag, 36), LV_ALIGN_LEFT_MID, 4, 0);
+  sHole = label(hdr, &lv_font_montserrat_28, WHITE, "");
+  lv_obj_set_pos(sHole, 44, 0);
+  sPar = label(hdr, &lv_font_montserrat_14, WHITE, "");
+  lv_obj_set_pos(sPar, 44, 29);
+  sSum = label(hdr, &lv_font_montserrat_14, WHITE, "");
+  lv_label_set_long_mode(sSum, LV_LABEL_LONG_WRAP);  // one line, unless it's a warning
+  lv_obj_set_width(sSum, 136);  // starts right of the hole number and par
+  lv_obj_set_style_text_align(sSum, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_align(sSum, LV_ALIGN_TOP_RIGHT, -8, 9);  // in line with the hole number
+
+  sUp = arrow(s, LV_DIR_TOP, 92, 70, 56, 26);
+  sDown = arrow(s, LV_DIR_BOTTOM, 92, 186, 56, 26);
+  sPrev = arrow(s, LV_DIR_LEFT, 12, 112, 26, 56);
+  sNext = arrow(s, LV_DIR_RIGHT, 202, 112, 26, 56);
+  sNum = label(s, &font_score, GOLD, "");
+  lv_obj_align(sNum, LV_ALIGN_TOP_MID, 0, 104);
   lv_obj_add_event_cb(s, onScoreSwipe, LV_EVENT_GESTURE, NULL);
   lv_obj_add_event_cb(s, onScoreTap, LV_EVENT_CLICKED, NULL);
-  stopBar(s);
+  backStopBar(s);
 }
 
 // ---- gps ----------------------------------------------------------------------------------------------
 static lv_obj_t *chip(lv_obj_t *s, int x, const char *name) {
   lv_obj_t *c = lv_obj_create(s);
   lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_pos(c, x, 150);
-  lv_obj_set_size(c, 102, 40);
+  lv_obj_set_pos(c, x, 132);
+  lv_obj_set_size(c, 102, 44);
   lv_obj_set_style_radius(c, 12, 0);
   lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(c, hex(CHIP), 0);
@@ -493,17 +533,16 @@ static lv_obj_t *chip(lv_obj_t *s, int x, const char *name) {
 }
 
 static void buildGps(lv_obj_t *s) {
-  backButton(s);
-  gHole = label(s, &lv_font_montserrat_20, WHITE, "");
-  lv_obj_align(gHole, LV_ALIGN_TOP_RIGHT, -16, 39);
+  gHole = label(s, &lv_font_montserrat_24, WHITE, "");
+  lv_obj_align(gHole, LV_ALIGN_TOP_MID, 0, 14);
   gCenter = label(s, &lv_font_montserrat_48, WHITE, "--");
-  lv_obj_align(gCenter, LV_ALIGN_TOP_MID, 0, 78);
-  lv_obj_align(label(s, &lv_font_montserrat_14, MUTED, "yards to the center"), LV_ALIGN_TOP_MID, 0, 128);
+  lv_obj_align(gCenter, LV_ALIGN_TOP_MID, 0, 50);
+  lv_obj_align(label(s, &lv_font_montserrat_14, MUTED, "yards to the center"), LV_ALIGN_TOP_MID, 0, 102);
   gFront = chip(s, 14, "Front");
   gBack = chip(s, 124, "Back");
   gInfo = label(s, &lv_font_montserrat_14, MUTED, "");
-  lv_obj_align(gInfo, LV_ALIGN_TOP_MID, 0, 198);
-  stopBar(s);
+  lv_obj_align(gInfo, LV_ALIGN_TOP_MID, 0, 192);
+  backStopBar(s);
 }
 
 // ---- next tee ------------------------------------------------------------------------------------------
@@ -527,22 +566,21 @@ static lv_obj_t *panel(lv_obj_t *s) {
 
 static void buildNext(lv_obj_t *s) {
   nAsk = panel(s);  // the question and its buttons
-  lv_obj_align(label(nAsk, &lv_font_montserrat_16, MUTED, "Send the cart to"), LV_ALIGN_TOP_MID, 0, 56);
+  lv_obj_align(label(nAsk, &lv_font_montserrat_16, MUTED, "Send the cart to"), LV_ALIGN_TOP_MID, 0, 26);
   nAskHole = label(nAsk, &lv_font_montserrat_28, WHITE, "");
-  lv_obj_align(nAskHole, LV_ALIGN_TOP_MID, 0, 80);
-  lv_obj_t *no = textButton(nAsk, 12, 134, 104, 66, T_GREY, &lv_font_montserrat_20, "Cancel");
-  lv_obj_t *go = textButton(nAsk, 124, 134, 104, 66, T_GPS, &lv_font_montserrat_28, "GO");
+  lv_obj_align(nAskHole, LV_ALIGN_TOP_MID, 0, 50);
+  lv_obj_t *no = textButton(nAsk, 12, 104, 104, 80, T_GREY, &lv_font_montserrat_20, "Cancel");
+  lv_obj_t *go = textButton(nAsk, 124, 104, 104, 80, T_GPS, &lv_font_montserrat_28, "GO");
   lv_obj_add_event_cb(no, onAnswer, LV_EVENT_CLICKED, NULL);
   lv_obj_add_event_cb(go, onAnswer, LV_EVENT_CLICKED, (void *)1);
 
   nMsgBox = panel(s);  // the cart's answer, or why it can't be asked
-  backButton(nMsgBox);
   nMsg = label(nMsgBox, &lv_font_montserrat_20, WHITE, "");
   lv_label_set_long_mode(nMsg, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(nMsg, 210);
   lv_obj_set_style_text_align(nMsg, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(nMsg, LV_ALIGN_TOP_MID, 0, 96);
-  stopBar(s);
+  lv_obj_align(nMsg, LV_ALIGN_TOP_MID, 0, 70);
+  backStopBar(s);
 }
 
 static void nextSetup() {
@@ -559,11 +597,10 @@ static void nextSetup() {
 // ---- follow ----------------------------------------------------------------------------------------------
 static void buildFollow(lv_obj_t *s) {
   static const IconSpec walker = {I_FOLLOW, BG_TOP};
-  backButton(s);
-  lv_obj_align(icon(s, &walker, 76), LV_ALIGN_TOP_MID, 0, 72);
-  lv_obj_align(label(s, &lv_font_montserrat_24, WHITE, "Follow me"), LV_ALIGN_TOP_MID, 0, 156);
-  lv_obj_align(label(s, &lv_font_montserrat_16, AMBER, "Coming soon"), LV_ALIGN_TOP_MID, 0, 188);
-  stopBar(s);
+  lv_obj_align(icon(s, &walker, 76), LV_ALIGN_TOP_MID, 0, 40);
+  lv_obj_align(label(s, &lv_font_montserrat_24, WHITE, "Follow me"), LV_ALIGN_TOP_MID, 0, 134);
+  lv_obj_align(label(s, &lv_font_montserrat_16, AMBER, "Coming soon"), LV_ALIGN_TOP_MID, 0, 168);
+  backStopBar(s);
 }
 
 // ---- status and refresh ------------------------------------------------------------------------------------
@@ -671,6 +708,7 @@ void uiBegin() {
 void uiShow(UiScreen s) {
   if (s == UI_SCORE && pi.hole > 0) sIdx = pi.hole - 1;  // start on the cart screen's hole
   cur = s;
+  show(status, s == UI_HOME);  // the other screens use the room
   if (s == UI_NEXT) nextSetup();
   refresh();
   lv_scr_load(scr[s]);

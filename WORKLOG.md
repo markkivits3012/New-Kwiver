@@ -24,6 +24,13 @@ what's next). Details belong in the docs it links to; keep this short.
 
 ### Where it stands
 
+- **Nov 20: new screen layout, flashed on the board** (c10314f). Score: header
+  bar (green and flag, hole, par, "+4 thru 6 (28)"), a big score between
+  triangle arrows, BACK and STOP at the bottom. The link/battery line is on
+  Home only; GPS, Next tee and Follow also have BACK and STOP at the bottom.
+  Checked in the PC render; swipes and buttons not yet tried on the board.
+  Flashing: `pio run -t upload` fails at 460800 baud here; esptool at 115200
+  works, and the board often needs BOOT+RESET before and a RESET tap after.
 - **Nov 16: two lines of remote work were merged.** This computer's line won
   where they overlapped: the **remote runs the Wi-Fi network (WPA2, channel
   11, remote 10.42.0.2) and the Pi joins it** (`pi/hotspot.sh` now sets up the

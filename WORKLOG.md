@@ -74,6 +74,15 @@ what's next). Details belong in the docs it links to; keep this short.
 - Known: path ownership is by nearest hole line, so a path can count as the
   neighbouring hole's (library knolls hole 12 drives mid-fairway beside a
   path that seems to be matched to 13).
+- **Multi-course sites** (Nov 22, Bethpage): OSM has one golf course with 5
+  courses, hole refs "Black - 1". `build_course.py` now reads trailing-number
+  refs, stops with `COURSES: [...]` when a site holds several and none is
+  picked, and trims the boundary to one course's holes with `"clip": true`.
+  The admin site shows **Build <name>** buttons on such a failed build
+  (`/api/jobs/<id>/split`, reuses the OSM download). `tools/netfetch.py`
+  retries OSM/USGS downloads. Tested: Bethpage Black builds course.js
+  correctly (18 holes, par 71, 7,434 yd); aerial/terrain **not yet**: the USGS
+  NAIP image service was down (HTTP 504 even for a 256 px request) on Nov 22.
 - Next: **delivering course files to carts** (the Carts page is a placeholder).
 
 ## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026

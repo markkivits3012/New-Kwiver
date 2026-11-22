@@ -28,12 +28,14 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import coursedir  # noqa: E402
+import netfetch  # noqa: E402
 
 RAW = os.path.join(ROOT, "data", "osm_map.json")   # set per course in config()
 OUT = os.path.join(ROOT, "app", "course.js")
@@ -71,8 +73,7 @@ def download():
     url = OSM_API.format(*BBOX)
     print(f"downloading OpenStreetMap data for {BBOX} ...")
     req = urllib.request.Request(url, headers={"User-Agent": "tashua-golf-map/0.1"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = r.read()
+    data = netfetch.get(req, timeout=120)
     os.makedirs(os.path.dirname(RAW), exist_ok=True)
     with open(RAW, "wb") as f:
         f.write(data)
@@ -97,6 +98,32 @@ def inside(p, ring):
         if (a[0] > p[0]) != (b[0] > p[0]) and p[1] < a[1] + (p[0] - a[0]) * (b[1] - a[1]) / (b[0] - a[0]):
             c = not c
     return c
+
+
+CLIP_M = 120  # margin around one course's holes when trimming a multi-course site's boundary
+
+
+def clip_ring(ring, box):
+    """A lat/lon polygon clipped to box (south, west, north, east): Sutherland-Hodgman."""
+    s, w, n, e = box
+    edges = [(lambda p: p[0] >= s, lambda a, b: (s, a[1] + (b[1] - a[1]) * (s - a[0]) / (b[0] - a[0]))),
+             (lambda p: p[0] <= n, lambda a, b: (n, a[1] + (b[1] - a[1]) * (n - a[0]) / (b[0] - a[0]))),
+             (lambda p: p[1] >= w, lambda a, b: (a[0] + (b[0] - a[0]) * (w - a[1]) / (b[1] - a[1]), w)),
+             (lambda p: p[1] <= e, lambda a, b: (a[0] + (b[0] - a[0]) * (e - a[1]) / (b[1] - a[1]), e))]
+    out = [tuple(p) for p in ring]
+    for keep, cut in edges:
+        src, out = out, []
+        for i, b in enumerate(src):
+            a = src[i - 1]
+            if keep(b):
+                if not keep(a):
+                    out.append(cut(a, b))
+                out.append(b)
+            elif keep(a):
+                out.append(cut(a, b))
+        if not out:
+            return None
+    return [[round(p[0], 7), round(p[1], 7)] for p in out]
 
 
 def outline_ring(els, ways, way_pts, ref):
@@ -279,6 +306,19 @@ def build(cfg, track_path=None, kml_path=None):
                 "yards": round(sum(meters(a, b) for a, b in zip(line, line[1:])) * 1.09361),
                 "line": line,
             })
+        # several courses in one OSM golf course (e.g. Bethpage Black/Red/...)
+        # and none picked: say which, so they can be built one at a time
+        names = sorted({e["tags"]["golf:course:name"] for e in els if e["type"] == "way"
+                        and e.get("tags", {}).get("golf") == "hole" and e["tags"].get("golf:course:name")
+                        and (not outline or inside(way_pts(e)[len(way_pts(e)) // 2], outline))})
+        if len(names) > 1 and not cfg.get("hole_tags"):
+            print("COURSES: " + json.dumps(names))
+            sys.exit(f"STOPPED: this OpenStreetMap golf course holds {len(names)} courses "
+                     f"({', '.join(names)}); build each on its own: set \"hole_tags\": "
+                     f"{{\"golf:course:name\": \"{names[0]}\"}} in course.json")
+        if not src:
+            sys.exit("STOPPED: no holes found: OpenStreetMap has no golf=hole lines with a hole "
+                     "number (ref) inside this course" + (f" tagged {cfg['hole_tags']}" if cfg.get("hole_tags") else ""))
 
     # Each tee box belongs to the one hole whose line starts nearest it; tees
     # near the clubhouse sit within 80 m of several holes' starts.
@@ -343,6 +383,20 @@ def build(cfg, track_path=None, kml_path=None):
     missing = sorted(set(range(1, len(holes) + 1)) - {h["no"] for h in holes})
     warnings += [f"hole {n}: no hole line" for n in missing]
 
+    if cfg.get("clip") and outline and holes:
+        # one course of a multi-course site (course.json "clip": true): trim the
+        # site's boundary to this course's holes, so the aerials, terrain and
+        # route grid cover this course, not the whole park
+        pts = [p for h in holes for p in h["line"] + h.get("tees", []) + (h.get("green") or [])]
+        lat0 = sum(p[0] for p in pts) / len(pts)
+        dlat, dlon = CLIP_M / 110540, CLIP_M / (111320 * math.cos(math.radians(lat0)))
+        box = (min(p[0] for p in pts) - dlat, min(p[1] for p in pts) - dlon,
+               max(p[0] for p in pts) + dlat, max(p[1] for p in pts) + dlon)
+        outline = clip_ring(outline, box) or outline
+        s_, w_, n_, e_ = box
+        near = lambda p: s_ - dlat <= p[0] <= n_ + dlat and w_ - dlon <= p[1] <= e_ + dlon  # noqa: E731
+        features = [f for f in features if any(near(p) for p in (f["pts"] if f["kind"] == "line" else f["rings"][0]))]
+
     course = {
         "name": cfg["name"],
         "source": "OpenStreetMap contributors (ODbL 1.0)",
@@ -383,12 +437,15 @@ def config(course_id):
     RAW = coursedir.path(course_id, "data", "osm_map.json")
     OUT = coursedir.path(course_id, "app", "course.js")
     BBOX = tuple(c["bbox"])
+    # hole number: the ref's trailing number ("7", or "Black - 7" where a site
+    # numbers several courses' holes by course name)
+    num = lambda r: re.search(r"(\d+)\s*$", r or "")  # noqa: E731
     return {"name": c["name"], "outline": c["outline"], "inside_only": True,
-            "hole_ref": lambda r: r.isdigit(), "hole_no": int,
+            "hole_ref": lambda r: bool(num(r)), "hole_no": lambda r: int(num(r).group(1)),
             "kml": c.get("kml"), "track": c.get("track"),
             # optional: keep only holes with these tags, for a site with several
             # courses in one OSM golf course, e.g. {"golf:course:name": "Red"}
-            "hole_tags": c.get("hole_tags", {}),
+            "hole_tags": c.get("hole_tags", {}), "clip": c.get("clip", False),
             "nogo": c.get("nogo", []), "stops": c.get("stops", {}), "paths": c.get("paths", [])}
 
 

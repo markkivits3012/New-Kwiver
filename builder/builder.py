@@ -23,6 +23,7 @@ API (JSON; POSTs need the header X-Trolley-Client: 1, like the cart server):
     GET  /api/jobs/<job>/log         build output (text)
     GET  /api/jobs/<job>/check.png   terrain check image
     POST /api/jobs/<job>/adopt       add a finished build to the library
+    POST /api/jobs/<job>/split       {"course": "Black"}  build one course of a multi-course site
     GET  /api/courses                the library
     GET  /api/courses/<id>           course.js, scorecard, keep-out areas, photos, checks
     GET  /api/courses/<id>/app/<f>   aerial tiles, review/keepout.png
@@ -704,10 +705,56 @@ def run_steps(j, courses, steps):
                     j["step"] = line[4:].split()[0]
                 elif "WARNING" in line:
                     j["warnings"] = j.get("warnings", 0) + 1
+                elif line.startswith("COURSES: "):  # several courses in one OSM golf course
+                    try:
+                        j["courses"] = [str(x)[:40] for x in json.loads(line[9:])][:20]
+                    except ValueError:
+                        pass
             if p.wait() != 0:
                 j.update(status="failed", error="stopped; see the log")
+                if j.get("courses"):
+                    j["error"] = (f"this golf course holds {len(j['courses'])} courses; "
+                                  "build each one with the buttons below")
                 return False
     return True
+
+
+def queue_split(user, parent, name):
+    """Build one of the courses a build found in a multi-course OSM golf course
+    (e.g. Bethpage Black), reusing the parent build's OpenStreetMap download."""
+    if name not in (parent.get("courses") or []):
+        return False, "no such course in that build"
+    pdir = work("jobs", parent["id"], "courses", parent["course"])
+    cfg = read_json(os.path.join(pdir, "course.json"))
+    raw = os.path.join(pdir, "data", "osm_map.json")
+    if not cfg or not os.path.isfile(raw):
+        return False, "that build's files are gone; search and build the course again"
+    base = parent["course"].split("-")[0]
+    cid = free_id(re.sub(r"[^a-z0-9]+", "-", f"{base}-{name}".lower()).strip("-")[:40])
+    title = f"{cfg['name']} ({name})"
+    try:  # a named golf course for it in OSM, e.g. "Bethpage Black"
+        with open(raw, encoding="utf-8") as f:
+            for e in json.load(f).get("elements", []):
+                n = e.get("tags", {}).get("name", "")
+                if e.get("tags", {}).get("leisure") == "golf_course" and re.search(rf"\b{re.escape(name)}\b", n, re.I):
+                    title = n
+                    break
+    except (OSError, ValueError):
+        pass
+    with _lock:
+        if sum(j["status"] in ("queued", "running") for j in _jobs.values() if j["user"] == user) >= 3:
+            return False, "you already have 3 builds waiting; let one finish"
+        j = new_job(user, "build", cid, title, place=parent.get("place"), osm=parent.get("osm"),
+                    split_of=parent["id"], sub=name)
+        folder = work("jobs", j["id"], "courses", cid)
+        os.makedirs(os.path.join(folder, "data"))
+        shutil.copyfile(raw, os.path.join(folder, "data", "osm_map.json"))
+        write_json(os.path.join(folder, "course.json"),
+                   {**cfg, "name": title, "hole_tags": {"golf:course:name": name}, "clip": True})
+        _jobs[j["id"]] = j
+        save_job(j)
+    _queue.put(j["id"])
+    return True, public(j)
 
 
 def run_build(j):
@@ -757,7 +804,10 @@ def load_jobs():
 
 def public(j):
     out = {k: j.get(k) for k in ("id", "kind", "user", "course", "name", "place", "osm", "status", "step",
-                                 "created", "finished", "error", "warnings", "why", "library")}
+                                 "created", "finished", "error", "warnings", "why", "library", "courses")}
+    if j.get("courses"):  # which of them are already built or building
+        out["split"] = {x["sub"]: x["course"] for x in _jobs.values()
+                        if x.get("split_of") == j["id"] and x["status"] != "failed"}
     out["kind"] = out["kind"] or "build"
     out["in_library"] = os.path.isfile(lib(j["course"], "app", "course.js"))
     return out
@@ -922,6 +972,12 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     os.remove(tmp)
             return self._reply(*import_repo(user, body.get("repo")))
+        m = re.fullmatch(r"/api/jobs/([0-9a-f-]+)/split", route)
+        if m:
+            j = _jobs.get(m.group(1))
+            if not j:
+                return self._reply(False, "no such build")
+            return self._reply(*queue_split(user, j, body.get("course")))
         m = re.fullmatch(r"/api/jobs/([0-9a-f-]+)/adopt", route)
         if m:
             j = _jobs.get(m.group(1))

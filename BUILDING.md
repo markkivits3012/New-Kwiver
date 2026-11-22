@@ -82,6 +82,15 @@ across to keep your accounts and courses.
   each, then adds the course to the library. Or **Import** a course already in
   the repo's `courses/`, or drop in a course file (`.zip`). Older builds that
   finished before the library existed have an **Add to library** button.
+  **Several courses at one site** (e.g. Bethpage Black/Blue/Green/Red/Yellow,
+  one OSM golf course whose holes carry `golf:course:name`): the build stops
+  and lists them, with a **Build <name>** button for each. Each builds as its
+  own course (e.g. `bethpage-black`), reusing the download, with
+  `"hole_tags": {"golf:course:name": "Black"}` and `"clip": true` in its
+  `course.json` (the site boundary is trimmed to that course's holes plus
+  120 m). Hole refs like "Black - 7" are read by their trailing number.
+  Downloads from OpenStreetMap and USGS are retried 3 times (20/40/60 s) on a
+  server error; if USGS is down for longer, build again later.
 - **Preview**: hole by hole over the aerial photo, turned so the tee is at
   the bottom, with yards per leg, the scorecard's tees, cart routes and their
   flags. Arrow keys step through the holes. **Cart stops** (on each hole):

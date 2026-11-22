@@ -233,3 +233,6 @@ table.sc thead th:nth-last-child(-n+3) { background: var(--navy-3); }
 .drawbtns { margin-bottom: 4px; }
 .drawbtns button { flex: 1; justify-content: center; }
 .drawing-help.pathmode { background: var(--sky-soft); border-color: var(--sky-2); }
+
+/* a build that found several courses in one OSM golf course */
+.split-courses { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0 2px 20px; }

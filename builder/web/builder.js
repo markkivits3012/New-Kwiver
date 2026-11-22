@@ -297,6 +297,23 @@ const jobRow = (j) => {
     ${j.in_library ? `<a class="btn quiet small" href="#/course/${j.course}/preview">Open</a>`
       : j.status === "done" && j.kind === "build" ? '<button class="quiet small adopt">Add to library</button>' : ""}
   </li>`);
+  // one OSM golf course holding several courses (e.g. Bethpage Black, Red...): build each
+  if (j.courses && j.courses.length) {
+    const box = h(`<div class="split-courses"><span class="small">Build one course:</span>
+      ${j.courses.map((c) => (j.split || {})[c]
+        ? `<a class="btn quiet small" href="#/add" title="${esc(j.split[c])}">${esc(c)} ✓</a>`
+        : `<button class="small primary" data-course="${esc(c)}">Build ${esc(c)}</button>`).join("")}</div>`);
+    box.querySelectorAll("[data-course]").forEach((btn) => btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const r = await api(`/api/jobs/${j.id}/split`, { course: btn.dataset.course });
+        if (!r.ok) { toast(r.msg, true); btn.disabled = false; return; }
+        toast(`Building ${r.msg.name} as ${r.msg.course}`);
+        render();
+      } catch (e) { toast(e.message, true); btn.disabled = false; }
+    }));
+    li.firstChild.append(box);
+  }
   const b = li.querySelector(".adopt");
   if (b) b.addEventListener("click", async () => {
     const r = await api(`/api/jobs/${j.id}/adopt`, {});
@@ -467,8 +484,15 @@ const previewTab = (d) => {
     stopBox(cur < 0 ? null : holes[cur].no);
     markStops();
   };
-  const parOf = (i, t) => (t && t.par && t.par[i]) || (sc.par && sc.par[i]) || holes[i].par;
-  const siOf = (i, t) => (t && t.hcp && t.hcp[i]) || (sc.hcp && sc.hcp[i]) || holes[i].hcp;
+  // par / stroke index for hole i: the card's course-wide row, else the map's,
+  // else the tees' own rows (the same number, or a range when they differ)
+  const fact = (key, i) => {
+    const one = (sc[key] && sc[key][i]) || holes[i][key];
+    if (one) return { v: one, byTee: false };
+    const vals = [...new Set(tees.filter((t) => t[key] && t[key][i]).map((t) => t[key][i]))];
+    if (!vals.length) return { v: null, byTee: false };
+    return { v: vals.length === 1 ? vals[0] : `${Math.min(...vals)}–${Math.max(...vals)}`, byTee: true };
+  };
 
   const show = (i) => {
     cur = i;
@@ -487,15 +511,16 @@ const previewTab = (d) => {
     const x = holes[i];
     m.showHole(x.no);
     const issues = [];
-    if (!parOf(i)) issues.push("No par: add it on the Scorecard tab");
+    const par = fact("par", i), si = fact("hcp", i);
+    if (!par.v) issues.push("No par: add it on the Scorecard tab");
     if (!x.tees || !x.tees.length) issues.push("No tee box mapped (measured from the start of the hole line)");
-    if (!siOf(i)) issues.push("No stroke index");
+    if (!si.v) issues.push("No stroke index");
     const routes = d.routes.filter((r) => r.hole === x.no);
     const flagged = routes.filter((r) => r.flags.length);
     $("holeInfo").innerHTML = `
       <h2>Hole ${x.no}</h2>
-      <div class="bigfacts"><div><b>${parOf(i) || "?"}</b><span>par</span></div>
-        <div><b>${siOf(i) || "—"}</b><span>stroke index</span></div>
+      <div class="bigfacts"><div><b>${par.v || "?"}</b><span>par${par.byTee ? " (by tee)" : ""}</span></div>
+        <div><b>${si.v || "—"}</b><span>stroke index${si.byTee ? " (by tee)" : ""}</span></div>
         <div><b>${x.yards || "?"}</b><span>yd (map)</span></div></div>
       <div id="stopBox"></div>
       ${tees.length ? `<table class="tees"><tbody>${tees.map((t) => `<tr><td><i class="sw" style="background:${esc(t.color || "#ccc")}"></i>${esc(t.name)}</td>

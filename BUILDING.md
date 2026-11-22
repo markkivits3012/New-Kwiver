@@ -58,25 +58,75 @@ python server/gps_server.py --course <id> --sim --mock-trolley
 
 Then open http://127.0.0.1:8080. Press Ctrl+C to stop.
 
-### Or use the course builder (web page on the PC)
+### Or use the course admin site (web page on the PC)
 
-The course builder does step 1 from a browser and hands you a course file
-(a `.zip`) to import, so courses can be built by someone without the repo
-checked out the same way, or kept and imported later.
+The Kwiver Golf course admin site does step 1 from a browser and keeps a
+shared library of courses that you can preview, complete and hand out.
 
 ```bash
 python builder/builder.py
 ```
 
 Open http://127.0.0.1:8090, register (user name + password, kept on this PC
-in `builder/work/users.json`, hashed) and sign in. Search by the course name,
-adding the town and state if it finds nothing. Each hit shows the course id it
-will use (edit it if you like) and whether the repo already has that course.
-Press **Build**: it runs `build_all.py` in `builder/work/jobs/` (not in
-`courses/`), one build at a time, a few minutes each. When it says **done**,
-look at **Log** (WARNING lines) and **Terrain check**, then **Download**.
+in `builder/work/users.json`, hashed) and sign in. Every signed-in user sees
+and edits the same library. Everything the site keeps is in `builder/work/`
+(gitignored), so a checkout on another PC starts empty. Copy `builder/work/`
+across to keep your accounts and courses.
 
-Import the course file into the repo, try it, then commit and ship it as usual:
+- **Courses** (home): every course in the library, with a checklist of
+  what's missing (par, scorecard tees, stroke index, rating/slope, tee boxes,
+  terrain, cart routes, scorecard photo).
+- **Add a course**: search OpenStreetMap by course name (add the town and
+  state if it finds nothing), check the course id, press **Build**. It runs
+  `build_all.py` in `builder/work/jobs/`, one build at a time, a few minutes
+  each, then adds the course to the library. Or **Import** a course already in
+  the repo's `courses/`, or drop in a course file (`.zip`). Older builds that
+  finished before the library existed have an **Add to library** button.
+- **Preview**: hole by hole over the aerial photo, turned so the tee is at
+  the bottom, with yards per leg, the scorecard's tees, cart routes and their
+  flags. Arrow keys step through the holes. **Cart stops** (on each hole):
+  where the cart waits at the tee (T) and beside the green before the next
+  hole (G). Press **Set**, click the map, then **Save stops and rebuild
+  routes**; **Auto** goes back to the worked-out stop. A stop must be ground
+  the cart may drive to (not on a green, tee box, bunker, under trees...).
+  They're saved as `"stops"` in `course.json` (`{"tee:3": [lat, lon],
+  "green:3": [lat, lon]}`), copied into `course.js`, and used by the route
+  builder and the cart's live "next tee" / "beside the green" commands.
+- **Scorecard**: upload photos of the card (JPEG/PNG/WebP, kept on the site
+  only, never in the course file), then type tees, yards, par, stroke index,
+  rating and slope into the grid. Saving writes `app/scorecard.json` (format
+  below). Per-tee par and stroke index: tick **Own par/SI**.
+  **Read from photos** has Claude read the card into the grid (tees, yards,
+  par, stroke index, rating, slope) as unsaved changes: boxes it couldn't read
+  are red and its notes show under the grid. Check every number against the
+  photo, then save. It needs, on this PC only, the Anthropic SDK
+  (`python -m pip install anthropic`) and an API key in the
+  `ANTHROPIC_API_KEY` environment variable; restart the site after setting
+  them. Each read sends the photos to Anthropic and is billed to that key's
+  account. Code: `builder/cardreader.py`; the last read is kept in
+  `builder/work/courses/<id>/admin/card-read.json`.
+- **Map edits**: fix what the map gets wrong for the cart. Saving rebuilds
+  `course.js` and the cart routes on the PC (`build_course.py` and
+  `build_routes.py`, no internet).
+  - **Draw a cart path** for a path missing from OpenStreetMap (e.g. the link
+    from one hole's path to the next): click along it from a mapped path to a
+    mapped path; clicks near a path snap onto it so it joins. Saved as
+    `"paths"` in `course.json` and added to `course.js` as cart paths, so
+    routes follow them and the cart's map shows them. If a hole gets no
+    routes, look for its paths being cut off from the rest (they must join a
+    path inside the course boundary).
+  - **Draw a keep-out area**: areas the cart must never drive into or route
+    through (click the corners; click the first corner to close). Saved as
+    `"nogo"` in `course.json`; the cart's keep-out map blocks them, cart paths
+    included.
+- **Manage**: rename, notes, **Download course file**, **Copy into the repo**
+  (puts it in `courses/<id>/`; then commit and pack as usual), and delete
+  (moved to `builder/work/trash/`, not erased).
+
+The course file holds `golfmap-course.json` (format, id, name, holes, par,
+build date, OSM id, who built it) and the `courses/<id>/` files the cart needs:
+`course.json`, `app/`, `server/` and `data/osm_map.json` (format in
+`tools/coursepack.py`). A downloaded file goes into the repo with:
 
 ```bash
 python tools/import_course.py longshore.zip
@@ -84,14 +134,12 @@ python server/gps_server.py --sim --course longshore
 ```
 
 `--id <other>` imports it under another id; `--force` replaces an existing
-`courses/<id>/`. Add a scorecard afterwards as below.
+`courses/<id>/`.
 
-The course file holds `golfmap-course.json` (format, id, name, holes, par,
-build date, OSM id, who built it) and the `courses/<id>/` files the cart needs:
-`course.json`, `app/`, `server/` and `data/osm_map.json` (format in
-`tools/coursepack.py`). Builder options: `--port`, `--work <folder>`,
-`--no-register` (only existing users can sign in). It listens on 127.0.0.1
-only. It is a PC tool: `pi/update.sh` never installs it on the Pi.
+Site options: `--port`, `--work <folder>`, `--no-register` (only existing
+users can sign in). It listens on 127.0.0.1 only. It is a PC tool:
+`pi/update.sh` never installs it on the Pi. The logos it shows are in
+`builder/Images/`.
 
 ## 2. Build the package (PC)
 

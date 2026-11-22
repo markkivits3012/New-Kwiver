@@ -139,9 +139,21 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --trolley-speed
   the recorded cart route stay open even under trees. The 20% limit is a
   placeholder until Mark says what the trolley can climb (`STEEP_PCT` in
   `server/keepout.py`).
-- Planned routes stay on cart paths and rough, climb gentle slopes rather than
-  steep ones, and only cross a fairway when there's no way round. Of the 18
-  tee-to-tee routes, only 16 → 17 does, for 30 m.
+- Areas drawn in the course admin site (`"nogo"` in `course.json`) are
+  refused too, cart paths included.
+- Planned routes use **the hole's own cart path** where there is one (each
+  stretch of path belongs to the nearest hole line within 50 m; farther ones,
+  like connectors, belong to every hole). Where the hole has no path, the
+  cart drives **up the middle of the fairway** along the hole line, then
+  anywhere on the fairway. Rough and other holes' paths are the last choice.
+  Where a route runs along a path it follows the mapped OpenStreetMap line
+  exactly (paths that stop within 6 m of another are joined to it). The tee
+  and green-side stops sit on the hole's path when it runs within 25 m, and
+  each aim target's within 40 m; else beside the tee, green or fairway. Off the path, routes climb gentle slopes
+  rather than steep ones. Costs: `COST_*` in `server/keepout.py`; after
+  changing them, rebuild the routes (`tools/build_routes.py --course <id>`).
+  Live trolley commands without an approved route plan without knowing the
+  hole, so every path counts as the cart's own there.
 - **Link loss:** the screen sends a heartbeat every second. If it stops for 3 s
   while driving, the trolley stops and **stays stopped** until a new command.
 - Every command, accepted or refused, is logged to `logs/trolley-commands.jsonl`
@@ -199,7 +211,7 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `BUILDING.md` | Short guide: add a course, build the package, install, pick the course, fix touch |
 | `courses/whitney/` | Whitney Farms: the same files as Tashua's, for `--course whitney` |
 | `tools/new_course.py`, `tools/build_all.py` | Start a course from OSM; build all its data in one go |
-| `builder/`, `tools/import_course.py`, `tools/coursepack.py` | Course builder web page (PC only); import its course files; the `.zip` format |
+| `builder/`, `tools/import_course.py`, `tools/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
 | `app/touchtest.html`, `pi/set-touch.sh` | Touch calibration page and the script that applies it |
 | `pi/set-course.sh` | Picks the course the Pi shows |
 | `tools/make_test_course.py` | Builds a made-up test course from `courses/<id>/course-def.json` |
@@ -264,10 +276,12 @@ halfway, green, back). If an OSM hole line stops short of its green,
 `build_course.py` extends it to the unclaimed green ahead and prints a WARNING.
 `make_package.py` ships every course marked `"share": true`.
 
-**Course builder** (`builder/`): the same pipeline behind a web page on the
-PC. Sign in, search a course by name, press Build, and download it as a course
-file (`<id>.zip`); `tools/import_course.py` puts it in `courses/<id>/`. See
-[BUILDING.md](BUILDING.md), "Course builder".
+**Course admin site** (`builder/`): the same pipeline behind a Kwiver Golf
+web page on the PC, with a shared course library. Build a course by name,
+preview it hole by hole, add its scorecard (and photos of the card), draw
+areas the cart must keep out of, then download it as a course file
+(`<id>.zip`) or copy it straight into `courses/<id>/`. See
+[BUILDING.md](BUILDING.md), "course admin site".
 
 **Fairchild Wheeler Red and Black** (Fairfield, CT; built 2026-10-30): one
 OSM golf course with two 18-hole layouts, split by `hole_tags` (see

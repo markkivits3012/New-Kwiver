@@ -5,7 +5,7 @@ risky ones for a person to review.
     python tools/build_routes.py
     python tools/build_routes.py --course office   # a course in courses/<id>/
 
-For each hole: tee -> each aim target (parked off the fairway) -> green side
+For each hole: tee -> each aim target (parked on the hole's path, else beside the fairway) -> green side
 -> next tee, planned on the keep-out map (server/keepout.py, with
 server/terrain.json if present). Writes server/routes.json and the review
 page's keep-out overlay, app/review/keepout.png.
@@ -37,13 +37,13 @@ OVERLAY = os.path.join(ROOT, "app", "review", "keepout.png")  # set per --course
 # clearance isn't counted near the ends (parking spots sit beside tees and greens)
 # or on cart paths (they run beside trees and banks by design)
 END_SKIP_M = 15
-FLAG = {"fairway_m": 10, "clearance_m": 1.0, "slope_pct": 15, "steep_m": 10, "detour": 1.8, "spot_m": 25}
+FLAG = {"clearance_m": 1.0, "slope_pct": 15, "steep_m": 10, "detour": 1.8, "spot_m": 25}
 # overlay colors (RGBA) per keep-out code; free ground is left clear
 COLORS = {1: (0, 0, 0, 110), CODES["green"]: (255, 255, 255, 70), CODES["tee"]: (255, 255, 255, 70),
           CODES["bunker"]: (255, 230, 150, 90), CODES["water"]: (60, 140, 255, 90),
           CODES["tree"]: (40, 220, 60, 110), CODES["steep"]: (240, 50, 40, 130),
           CODES["structure"]: (80, 120, 255, 140), 9: (190, 80, 255, 110),
-          CODES["road"]: (255, 150, 0, 140)}
+          CODES["road"]: (255, 150, 0, 140), CODES["nogo"]: (255, 40, 160, 150)}
 
 
 def nearest_block(k, q, r_m=6.0):
@@ -92,8 +92,6 @@ def score(k, pts):
 
 def flags_for(r, clear_code, spot_m):
     out = []
-    if r["fairway_m"] > FLAG["fairway_m"]:
-        out.append(f"crosses fairway for {r['fairway_m']:.0f} m")
     if r["clearance_m"] is not None and r["clearance_m"] < FLAG["clearance_m"]:
         out.append(f"passes within {r['clearance_m']:.1f} m of {what(clear_code)}")
     if r["steep_m"] >= FLAG["steep_m"]:
@@ -159,7 +157,7 @@ def main():
         for a, b in zip(keys, keys[1:]):
             rid = f"h{no:02d}-{short(a, no)}-{short(b, no)}"
             pa, pb = spots.get(a), spots.get(b)
-            pts = k.plan(pa, pb) if pa and pb else None
+            pts = spots.owned().plan(pa, pb, holes=spots.holes_for(a, b)) if pa and pb else None
             if not pts:
                 failed.append(rid)
                 continue

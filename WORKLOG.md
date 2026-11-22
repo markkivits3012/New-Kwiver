@@ -4,6 +4,78 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Course admin site (builder/), Nov 22 2026
+
+- The course builder is now the **Kwiver Golf course admin site** (navy and
+  light blue, logos in `builder/Images/`). It keeps a **shared course library**
+  in `builder/work/courses/<id>/` (gitignored, per PC): build from OSM, import
+  from the repo or a `.zip`, preview hole by hole, scorecard editor with card
+  photos (photos stay on the site), **keep-out areas** drawn on the map,
+  download / copy into `courses/`, delete (to `builder/work/trash/`). Docs:
+  BUILDING.md, "course admin site".
+- Keep-out areas: `"nogo"` in `course.json` → `build_course.py` copies them
+  into `course.js` (top-level `nogo`, not `features`: the cart app crashes on
+  unknown feature layers) → `server/keepout.py` blocks them (code 11, cart
+  paths included). Saving reruns `build_course.py` + `build_routes.py` offline.
+- Accounts: `builder/work/users.json` only exists on the PC where you
+  registered. Another checkout starts empty ("wrong user name or password").
+  Copy `builder/work/` across.
+- Tested on the PC (API script + headless Chrome screenshots): import,
+  scorecard save/validation, photos, drawing an area, routes rebuilt round it,
+  KeepOut refuses a spot inside it, adopt old build, zip import, delete.
+- **Not yet tested:** a fresh OSM build all the way through the new code (old
+  builds were added to the library instead); a course with keep-out areas on
+  the Pi (the cart's own trolley/routes there).
+- **Scorecard reading from photos** (`builder/cardreader.py`, Claude Opus 5.5,
+  structured output, server-side refusal fallback on): fills the grid unsaved
+  for a person to check. Needs `python -m pip install anthropic` and
+  `ANTHROPIC_API_KEY` on the PC. Tested only against a stand-in SDK (request
+  shape, image shrinking, range checks, error messages, page); **not yet run
+  against the real API or a real card photo.**
+- **Cart routes use each hole's own path, else the middle of its fairway**
+  (Nov 22, `server/keepout.py`, `server/routes.py`, `tools/build_routes.py`).
+  Before: rough was only 1.6x the path's cost, paths took slope cost, routes
+  were straightened off the path, fairways were avoided, and any hole's path
+  would do (Tashua hole 1 drove hole 9's path). Now each path cell belongs to
+  the nearest hole line (`KeepOut.owners()`); costs: own path line 1.0, band
+  1.25, middle of the hole's fairway 1.8, fairway 2.2, rough 3.5, another
+  hole's path x2; aim-target stops sit on the hole's own path when within
+  40 m. Fairway crossings are no longer flagged. Tashua: 65% of driving on
+  the hole's own path, 7% mid-fairway, 9% rough; routes 10% shorter. All repo
+  and library routes rebuilt (none were approved). Checked on the PC (route
+  maps, mock trolley); **not yet driven on a course.**
+- **Routes follow the mapped paths exactly** (Nov 22): `PathNet` in
+  `server/keepout.py` turns the OSM cart paths into a graph; after the grid
+  plan, every stretch along a path is replaced by the mapped line between
+  where the route joins and leaves it. Tee and green-side stops now sit on the
+  hole's own path (within 25 m). Tashua: 71% of driving exactly on a path line
+  (was 6%), 19% deliberately off path; library tashua-knolls hole 1 matches
+  the grey path end to end. Left: where OSM has path pieces that don't join
+  (e.g. knolls hole 16 by the tee) the route runs between them.
+- **Cart stop editor** (Nov 22): Preview tab, per hole, Set/Auto for the tee
+  stop and the green-side stop; saved as `"stops"` in course.json -> course.js
+  -> `Spots` (`server/routes.py`), so routes and live trolley commands use
+  them; checked with the cart's KeepOut before saving. Tested on the PC
+  (headless Chrome: set, refuse a stop on a green, save, routes rebuilt from
+  the new stop). Next: mark the real stops on the library courses.
+- Library `tashua-knolls` (fresh OSM build) can't plan 7 of 55 legs (11 green
+  to 14 tee): OSM has the 12/13 path loop but no path joining it to the rest,
+  and the ground between is trees/steep, so 12-13 are cut off. (The repo's
+  Tashua has a GPS track that bridges it.) **Fix: draw the real link** in Map
+  edits. Tested on a copy with a test link: 55/55 planned. Note: the nearest
+  OSM path east of the loop runs outside the course boundary, so a link must
+  go to a path inside it.
+- **Map edits tab** (Nov 22): "Draw a cart path" (course.json `"paths"` ->
+  course.js cartpath features with `"drawn": true`; clicks snap onto paths)
+  next to keep-out areas; one save, one rebuild. **Water fix**: mapped path
+  line cells are no longer blocked by greens, tees, bunkers, water or their
+  buffers (`server/keepout.py`); only keep-out areas and the course boundary
+  close a path.
+- Known: path ownership is by nearest hole line, so a path can count as the
+  neighbouring hole's (library knolls hole 12 drives mid-fairway beside a
+  path that seems to be matched to 13).
+- Next: **delivering course files to carts** (the Carts page is a placeholder).
+
 ## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026
 
 - Decision: the wheels are driven by a NodeMCU (ESP8266), not the Pi's GPIO,

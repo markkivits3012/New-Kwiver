@@ -101,6 +101,19 @@ across to keep your accounts and courses.
   They're saved as `"stops"` in `course.json` (`{"tee:3": [lat, lon],
   "green:3": [lat, lon]}`), copied into `course.js`, and used by the route
   builder and the cart's live "next tee" / "beside the green" commands.
+  **Cart routes** (on each hole): each leg (tee → target → green → next tee)
+  is planned automatically; when the plan is wrong, press **Draw**, click
+  along the way the cart should go (a click on a cart path follows the path
+  from the last point, if that's on one too), then click the end stop or
+  **Finish**. **Undo** takes back a click; **Auto** goes back to the planned
+  route. **Save routes and rebuild** saves every hole's drawn routes as
+  `"routes"` in `course.json` (`{"h03-tee-green": {"pts", "by", "at"}}`). A
+  drawn route replaces the planned one and is **approved**, so the cart
+  drives it. Its ends follow the stops: if a stop is moved more than 15 m
+  later, the route goes back to "proposed" and must be redrawn. A route may
+  not cross a keep-out area; ground the planner avoids (greens, tee boxes,
+  water, trees...) is allowed but listed as a warning under the route. Set
+  the stops first: a leg can only be drawn when both its stops exist.
 - **Scorecard**: upload photos of the card (JPEG/PNG/WebP, kept on the site
   only, never in the course file), then type tees, yards, par, stroke index,
   rating and slope into the grid. Saving writes `app/scorecard.json` (format

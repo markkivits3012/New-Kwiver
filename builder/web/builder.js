@@ -415,15 +415,33 @@ const previewTab = (d) => {
   const edits = { ...saved };
   let picking = null;
   const dirty = () => JSON.stringify(Object.entries(edits).sort()) !== JSON.stringify(Object.entries(saved).sort());
-  leaveGuard = dirty;
+  // cart routes drawn by hand ({route id: [[lat, lon]]}): each replaces the
+  // planned route for its leg, approved, so the cart drives it
+  const rSaved = Object.fromEntries(Object.entries(d.config.routes || {}).map(([id, r]) => [id, r.pts]));
+  const rEdits = { ...rSaved };
+  let drawing = null;  // {id, leg, pts, marks: [point count after each click]}
+  const rDirty = () => Object.keys({ ...rSaved, ...rEdits }).some((id) => rEdits[id] !== rSaved[id]);
+  leaveGuard = () => dirty() || rDirty() || !!drawing;
   const stopPos = (key) => edits[key] || d.stops[key];
   const markStops = () => {
     const keys = new Set([...Object.keys(d.stops), ...Object.keys(edits)]);
     m.stops = [...keys].map((key) => ({ p: stopPos(key), kind: key.split(":")[0], hand: key in edits, on: key === picking }))
       .filter((st) => st.p)
       .sort((a, b) => (a.kind === "aim" ? 0 : 1) - (b.kind === "aim" ? 0 : 1));  // tee/green stops on top
-    host.querySelector("canvas").classList.toggle("drawing", !!picking);
+    host.querySelector("canvas").classList.toggle("drawing", !!picking || !!drawing);
     m.draw();
+  };
+  const syncRoutes = () => {
+    const E = { ...rEdits };
+    Object.keys(rSaved).forEach((id) => { if (!(id in rEdits)) E[id] = null; });  // back to planned: hide the old one
+    if (drawing) E[drawing.id] = null;
+    m.routeEdits = E;
+    m.selRoute = drawing ? drawing.id : null;
+    m.draft = drawing ? drawing.pts : null;
+    m.draftLine = true;
+    m.draftColor = "#ffffff";
+    m.hover = null;
+    markStops();
   };
   const nextNo = (no) => holes[(holes.findIndex((x) => x.no === no) + 1) % holes.length].no;
   const stopBox = (no) => {
@@ -447,8 +465,9 @@ const previewTab = (d) => {
         <p class="small warn">Unsaved stop changes (all holes).</p>` : ""}`;
     $("stopBox").querySelectorAll("[data-set]").forEach((b) => b.addEventListener("click", () => {
       picking = picking === b.dataset.set ? null : b.dataset.set;
+      drawing = null;
       stopBox(no);
-      markStops();
+      syncRoutes();
     }));
     $("stopBox").querySelectorAll("[data-auto]").forEach((b) => b.addEventListener("click", () => {
       delete edits[b.dataset.auto];
@@ -476,8 +495,108 @@ const previewTab = (d) => {
       stopBox(no);
       markStops();
     });
+    routeBox(no);
   };
-  m.onClick = (p) => {
+
+  // ---- cart routes drawn by hand: one leg at a time, from its stop to the next
+  const legName = (g) => {
+    const f = (key) => {
+      const [kind, hole, t] = key.split(":");
+      return kind === "aim" ? `Target ${t}` : kind === "green" ? "Green" : +hole === g.hole ? "Tee" : `Hole ${hole} tee`;
+    };
+    return `${f(g.from)} → ${f(g.to)}`;
+  };
+  const routeBox = (no) => {
+    const box = $("routeBox");
+    if (no == null || !box) return;
+    const legs = (d.legs || []).filter((g) => g.hole === no);
+    if (!d.config.bbox || !legs.length) { box.innerHTML = ""; return; }
+    const built = (id) => d.routes.find((r) => r.id === id);
+    const state = (g) => {
+      const r = built(g.id), fl = r && r.flags.length ? ` · <span class="warn">${esc(r.flags.join("; "))}</span>` : "";
+      if (drawing && drawing.id === g.id) return "Click along the way the cart should go (clicks on a path follow it), then click the end stop or <b>Finish</b>.";
+      if (g.id in rEdits) return rEdits[g.id] === rSaved[g.id] ? `Drawn by hand${fl}` : "Drawn by hand (not saved)";
+      if (g.id in rSaved) return "Back to planned (not saved)";
+      if (!d.stops[g.from] || !d.stops[g.to]) return "No stop to draw from";
+      return r ? `Planned${fl}` : '<span class="bad">No route: draw one</span>';
+    };
+    const row = (g) => {
+      const on = drawing && drawing.id === g.id;
+      const can = d.stops[g.from] && d.stops[g.to] && !dirty() && !d.busy;
+      return `<div class="stoprow ${on ? "picking" : ""}">
+        <div class="grow"><b>${legName(g)}</b><div class="small muted">${state(g)}</div></div>
+        ${on ? `<button class="small quiet" data-undo ${drawing.marks.length > 1 ? "" : "disabled"}>Undo</button>
+          <button class="small primary" data-finish>Finish</button><button class="small quiet" data-cancel>Cancel</button>`
+        : `<button class="small quiet" data-draw="${g.id}" ${can && !drawing ? "" : "disabled"}
+            title="${dirty() ? "Save the stop changes first" : "Draw this route by hand"}">Draw</button>
+          <button class="small quiet" data-plan="${g.id}" ${g.id in rEdits && !drawing ? "" : "disabled"} title="Go back to the planned route">Auto</button>`}
+      </div>`;
+    };
+    box.innerHTML = `<h3>Cart routes</h3>
+      <p class="small muted">A route drawn by hand replaces the planned one, and the cart drives it.</p>
+      ${legs.map(row).join("")}
+      ${rDirty() ? `<div class="row stopsave"><button id="routeRevert" class="quiet small">Revert</button>
+        <button id="routeSave" class="primary small" ${d.busy || drawing ? "disabled" : ""}>Save routes and rebuild</button></div>
+        <p class="small warn">Unsaved route changes (all holes).</p>` : ""}`;
+    const redo = () => { routeBox(no); syncRoutes(); };
+    box.querySelectorAll("[data-draw]").forEach((b) => b.addEventListener("click", () => {
+      const g = legs.find((x) => x.id === b.dataset.draw);
+      picking = null;
+      drawing = { id: g.id, leg: g, pts: [d.stops[g.from]], marks: [1] };
+      stopBox(no);
+      syncRoutes();
+    }));
+    box.querySelectorAll("[data-plan]").forEach((b) => b.addEventListener("click", () => { delete rEdits[b.dataset.plan]; redo(); }));
+    const q = (sel) => box.querySelector(sel);
+    if (q("[data-undo]")) q("[data-undo]").addEventListener("click", () => {
+      drawing.marks.pop();
+      drawing.pts = drawing.pts.slice(0, drawing.marks[drawing.marks.length - 1]);
+      redo();
+    });
+    if (q("[data-finish]")) q("[data-finish]").addEventListener("click", () => finishRoute());
+    if (q("[data-cancel]")) q("[data-cancel]").addEventListener("click", () => { drawing = null; redo(); });
+    if ($("routeRevert")) $("routeRevert").addEventListener("click", () => {
+      Object.keys(rEdits).forEach((k) => delete rEdits[k]);
+      Object.assign(rEdits, rSaved);
+      drawing = null;
+      redo();
+    });
+    const save = $("routeSave");
+    if (save) save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        const r = await api(`/api/courses/${d.id}/routes`, { routes: rEdits });
+        if (!r.ok) { toast(r.msg, true); save.disabled = false; return; }
+        Object.keys(rSaved).forEach((k) => delete rSaved[k]);
+        Object.assign(rSaved, rEdits);
+        toast("Routes saved: rebuilding the cart routes…");
+        render();
+      } catch (e) { toast(e.message, true); save.disabled = false; }
+    });
+  };
+  // a click on a cart path continues along the path from the last point, if that's on one too
+  const addPoint = (p) => {
+    const sp = m.snap(p), last = drawing.pts[drawing.pts.length - 1];
+    const along = sp && m.pathBetween(last, sp);
+    drawing.pts = drawing.pts.concat(along ? along.slice(1) : [sp || p]);
+    drawing.marks.push(drawing.pts.length);
+  };
+  const finishRoute = () => {
+    const end = d.stops[drawing.leg.to], last = drawing.pts[drawing.pts.length - 1];
+    const along = m.pathBetween(last, end);
+    rEdits[drawing.id] = drawing.pts.concat(along ? along.slice(1, -1) : [], [end]);
+    drawing = null;
+    routeBox(holes[cur].no);
+    syncRoutes();
+  };
+
+  m.onClick = (p, e) => {
+    if (drawing) {
+      const end = m.screenOf(d.stops[drawing.leg.to]);
+      if (Math.hypot(end.x - e.offsetX, end.y - e.offsetY) <= 14) finishRoute();
+      else { addPoint(p); routeBox(holes[cur].no); syncRoutes(); }
+      return;
+    }
     if (!picking) return;
     edits[picking] = p;
     picking = null;
@@ -497,7 +616,8 @@ const previewTab = (d) => {
   const show = (i) => {
     cur = i;
     picking = null;
-    markStops();
+    drawing = null;
+    syncRoutes();
     document.querySelectorAll(".holegrid button").forEach((b) => b.classList.toggle("on", +b.dataset.i === i));
     if (i < 0) {
       m.showAll();
@@ -523,6 +643,7 @@ const previewTab = (d) => {
         <div><b>${si.v || "—"}</b><span>stroke index${si.byTee ? " (by tee)" : ""}</span></div>
         <div><b>${x.yards || "?"}</b><span>yd (map)</span></div></div>
       <div id="stopBox"></div>
+      <div id="routeBox"></div>
       ${tees.length ? `<table class="tees"><tbody>${tees.map((t) => `<tr><td><i class="sw" style="background:${esc(t.color || "#ccc")}"></i>${esc(t.name)}</td>
         <td>${t.yards[i]} yd</td><td class="muted">${t.par ? `par ${t.par[i]}` : ""}${t.hcp ? ` · SI ${t.hcp[i]}` : ""}</td></tr>`).join("")}</tbody></table>`
         : '<p class="muted small">No scorecard yet: yards come from the map.</p>'}
@@ -537,7 +658,7 @@ const previewTab = (d) => {
   $("next").addEventListener("click", () => step(1));
   document.onkeydown = (e) => {
     if (e.target.matches("input, textarea")) return;
-    if (e.key === "Escape" && picking) { picking = null; stopBox(holes[cur].no); markStops(); }
+    if (e.key === "Escape" && (picking || drawing)) { picking = null; drawing = null; stopBox(holes[cur].no); syncRoutes(); }
     if (e.key === "ArrowRight") step(1);
     if (e.key === "ArrowLeft") step(-1);
   };

@@ -31,6 +31,9 @@ const makeMap = (canvas, d, base) => {
     selected: -1,
     draft: null,         // corners of an area being drawn
     stops: [],           // [{p: [lat, lon], kind: "tee" | "green" | "aim", hand: bool, on: bool}]
+    routeEdits: {},      // cart routes drawn by hand, not yet saved: {route id: [[lat, lon]]}
+    selRoute: null,      // id of the route being edited (drawn on top, white)
+    draftColor: null,
     hover: null,
     onClick: null,
   };
@@ -69,7 +72,8 @@ const makeMap = (canvas, d, base) => {
     no: h.no, line: h.line.map(xy), pin: xy(h.pin || h.line[h.line.length - 1]),
     tees: (h.tees || []).map(xy), green: (h.green || []).map(xy),
   }));
-  const routes = (d.routes || []).map((r) => ({ hole: r.hole, pts: r.pts.map(xy), flagged: r.flags.length > 0 }));
+  const routes = (d.routes || []).map((r) => ({ id: r.id, hole: r.hole, pts: r.pts.map(xy), flagged: r.flags.length > 0, hand: r.hand }));
+  const holeOf = (id) => +(/^h(\d+)-/.exec(id) || [])[1];
 
   const toScreen = (q) => {
     const dx = q.x - v.cx, dy = q.y - v.cy, c = Math.cos(v.r), s = Math.sin(v.r);
@@ -175,12 +179,19 @@ const makeMap = (canvas, d, base) => {
       ctx.setLineDash([]);
     }
     if (L.keepout && keep) image(keep, 0.85);
-    if (L.routes) {
-      for (const r of routes) {
-        if (m.hole != null && r.hole !== m.hole) continue;
+    if (L.routes || m.selRoute) {
+      // hand-drawn (saved or not) in green, flagged in orange, the one being edited white on top
+      const E = m.routeEdits;
+      const list = routes.filter((r) => !(r.id in E)).map((r) => ({ ...r, color: r.flagged ? "#ffb347" : r.hand ? "#9be37a" : "#6EC1EA" }))
+        .concat(Object.entries(E).filter(([, pts]) => pts).map(([id, pts]) => ({ id, hole: holeOf(id), pts: pts.map(xy), color: "#9be37a" })));
+      for (const r of list) {
+        const sel = r.id === m.selRoute;
+        if ((m.hole != null && r.hole !== m.hole && !sel) || (!L.routes && !sel)) continue;
         pathOf(r.pts);
-        ctx.strokeStyle = r.flagged ? "#ffb347" : "#6EC1EA";
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = sel ? "#ffffff" : r.color;
+        ctx.lineWidth = sel ? 4 : 2.5;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
         ctx.stroke();
       }
     }
@@ -216,6 +227,75 @@ const makeMap = (canvas, d, base) => {
       }
     }
     return best ? ll(best.s) : null;
+  };
+
+  // the way along the cart paths (mapped and drawn) between two points on them,
+  // as [lat, lon] points, or null when they don't join (or only by a long way
+  // round): so a cart route drawn from click to click along a path follows it
+  m.pathBetween = (pa, pb) => {
+    const lines = paths.concat(m.drawn.map((z) => z.pts.map(xy)));
+    const nodes = new Map();  // "x,y" -> {q, adj: Map(key -> meters)}
+    const node = (q) => {
+      const k = `${q.x.toFixed(1)},${q.y.toFixed(1)}`;
+      if (!nodes.has(k)) nodes.set(k, { q, adj: new Map() });
+      return k;
+    };
+    const link = (u, v) => {
+      if (u === v) return;
+      const d = dist(nodes.get(u).q, nodes.get(v).q);
+      nodes.get(u).adj.set(v, d);
+      nodes.get(v).adj.set(u, d);
+    };
+    const segs = [];
+    for (const line of lines) {
+      for (let i = 1; i < line.length; i++) {
+        const u = node(line[i - 1]), v = node(line[i]);
+        link(u, v);
+        segs.push([u, v]);
+      }
+    }
+    // a path that stops just short of another joins it (the cart's planner does the same, 6 m)
+    for (const [k, n] of nodes) {
+      if (n.adj.size !== 1) continue;
+      let best = null;
+      for (const [k2, n2] of nodes) {
+        const d = dist(n.q, n2.q);
+        if (k2 !== k && !n.adj.has(k2) && d <= 6 && (!best || d < best.d)) best = { d, k2 };
+      }
+      if (best) link(k, best.k2);
+    }
+    const attach = (p) => {
+      const q = xy(p);
+      let best = null;
+      for (const [u, v] of segs) {
+        const a = nodes.get(u).q, b = nodes.get(v).q, dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+        const t = L ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / L)) : 0;
+        const s = { x: a.x + t * dx, y: a.y + t * dy }, d = dist(q, s);
+        if (!best || d < best.d) best = { d, u, v, s };
+      }
+      if (!best || best.d > 2) return null;
+      const k = node(best.s);
+      link(k, best.u);
+      link(k, best.v);
+      return { k, seg: best.u + best.v };
+    };
+    const A = attach(pa), B = attach(pb);
+    if (!A || !B) return null;
+    if (A.seg === B.seg) link(A.k, B.k);
+    const D = new Map([[A.k, 0]]), prev = new Map(), done = new Set();
+    for (;;) {
+      let u = null;
+      for (const [k, dk] of D) if (!done.has(k) && (u === null || dk < D.get(u))) u = k;
+      if (u === null || u === B.k) break;
+      done.add(u);
+      for (const [v, w] of nodes.get(u).adj) {
+        if (!done.has(v) && D.get(u) + w < (D.has(v) ? D.get(v) : Infinity)) { D.set(v, D.get(u) + w); prev.set(v, u); }
+      }
+    }
+    if (!D.has(B.k) || D.get(B.k) > 3 * dist(xy(pa), xy(pb)) + 50) return null;
+    const out = [B.k];
+    while (out[out.length - 1] !== A.k) out.push(prev.get(out[out.length - 1]));
+    return out.reverse().map((k) => ll(nodes.get(k).q));
   };
 
   const drawZones = () => {
@@ -306,7 +386,7 @@ const makeMap = (canvas, d, base) => {
   const drawDraft = () => {
     if (!m.draft || !m.draft.length) return;
     const pts = m.draft.map(xy);
-    const col = m.draftLine ? "#6EC1EA" : "#e0358f";
+    const col = m.draftColor || (m.draftLine ? "#6EC1EA" : "#e0358f");
     pathOf(m.hover ? [...pts, xy(m.hover)] : pts);
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.5;

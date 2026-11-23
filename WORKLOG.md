@@ -83,6 +83,34 @@ what's next). Details belong in the docs it links to; keep this short.
   retries OSM/USGS downloads. Tested: Bethpage Black builds course.js
   correctly (18 holes, par 71, 7,434 yd); aerial/terrain **not yet**: the USGS
   NAIP image service was down (HTTP 504 even for a 256 px request) on Nov 22.
+- **Routes ran 2-5 m beside the path** (Nov 23, Bethpage Blue hole 1): the
+  swap to the mapped line only snapped within 5 m, but the path band's edge
+  cells sit up to ~6 m out, so a run ending there kept the grid's zigzag.
+  `SNAP_M` 5 -> 7 (`server/keepout.py`). Bethpage Blue: 98% exactly on a path
+  line (was 85%); every library course improved, none lost a route. Library
+  routes rebuilt; **repo `courses/*` routes not yet rebuilt.** Hole 1's first
+  aim stop stays 20 m off the path: the path is 43 m from the target (limit
+  40 m) and is matched to hole 10.
+- **Middle of the fairway as the fallback** (Nov 23): already in the planner,
+  but at 1.8/m vs fairway 2.2 routes often cut across the fairway. `COST_CENTRE`
+  1.8 -> 1.4 (still above the path band's 1.25, so a path always wins).
+  Patterson hole 2: middle 19% -> 45%, fairway 31% -> 7%; routes ~1% longer.
+  Where the hole line crosses water or trees (Patterson 3, 7) the route must
+  use the rough. Library routes rebuilt. Bethpage Blue holes 2-3: 4 legs
+  can't be planned (already so before these changes; not yet looked into).
+- **Cart routes drawn by hand** (Nov 23): Preview tab, "Cart routes" per
+  hole: Draw / Undo / Finish / Auto, clicks on a path follow it
+  (`m.pathBetween` in `map.js`). Saved as `"routes"` in course.json
+  (`/api/courses/<id>/routes`, ends must be at the stops, no keep-out
+  areas) -> `build_routes.py` uses them instead of planning, approved
+  (`"hand": true`), flags ground the planner avoids ("drawn over water for
+  12 m"); back to proposed if a stop later moves > 15 m. routes.json now also
+  lists every leg (`legs`) and stop (`spots`), planned or not. Tested on a
+  copy of Patterson (headless Chrome: draw, path following, save, rebuild,
+  Auto, revert; API validation; `RouteLibrary.chain` returns the drawn
+  route). **Not yet driven on the cart.** Bethpage Blue's unplanned legs
+  (holes 2-3) still can't be drawn: the hole 2 target stop and hole 3 tee
+  stop have no position (no free ground near them).
 - Next: **delivering course files to carts** (the Carts page is a placeholder).
 
 ## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026

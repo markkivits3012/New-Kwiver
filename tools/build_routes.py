@@ -16,6 +16,13 @@ Review and approve them on the PC:
 
 Rerunning keeps each route's review if its shape didn't change; a route that
 changed goes back to "proposed" with a note. Needs Pillow (for the overlay).
+
+A route drawn by hand (course.json "routes": {"h03-tee-green": {"pts", "by",
+"at"}}, from the course admin site) replaces the planned one and is approved:
+a person chose it. Its ends follow the stops; if a stop has moved more than
+HAND_MOVED_M since it was drawn, it goes back to "proposed" to be checked.
+routes.json also lists every leg ("legs") and every stop ("spots"), planned
+or not, so the admin site can draw a leg the planner couldn't.
 """
 import argparse
 import datetime
@@ -38,6 +45,12 @@ OVERLAY = os.path.join(ROOT, "app", "review", "keepout.png")  # set per --course
 # or on cart paths (they run beside trees and banks by design)
 END_SKIP_M = 15
 FLAG = {"clearance_m": 1.0, "slope_pct": 15, "steep_m": 10, "detour": 1.8, "spot_m": 25}
+HAND_MOVED_M = 15  # a drawn route whose stop moved farther than this needs checking again
+HAND_END_M = 5     # blocked ground this close to a drawn route's ends isn't flagged (stops sit beside tees)
+OVER = {1: "outside the course", CODES["green"]: "a green", CODES["tee"]: "a tee box", CODES["bunker"]: "a bunker",
+        CODES["water"]: "water", CODES["tree"]: "trees", CODES["steep"]: "steep ground",
+        CODES["structure"]: "a building, wall or fence", 9: "cut-off ground", CODES["road"]: "a road",
+        CODES["nogo"]: "a keep-out area"}
 # overlay colors (RGBA) per keep-out code; free ground is left clear
 COLORS = {1: (0, 0, 0, 110), CODES["green"]: (255, 255, 255, 70), CODES["tee"]: (255, 255, 255, 70),
           CODES["bunker"]: (255, 230, 150, 90), CODES["water"]: (60, 140, 255, 90),
@@ -77,6 +90,8 @@ def score(k, pts):
             p = (a[0] + (b[0] - a[0]) * (s + 0.5) / n, a[1] + (b[1] - a[1]) * (s + 0.5) / n)
             pos = run + seg * (s + 0.5) / n
             cl = k._cell(p)
+            if not cl:  # a drawn route may leave the grid
+                continue
             kk = cl[1] * k.w + cl[0]
             fairway += seg / n * k.fairway[kk]
             max_slope = max(max_slope, k.slope[kk])
@@ -88,6 +103,24 @@ def score(k, pts):
     return {"length_m": round(length, 1), "straight_m": round(straight, 1), "fairway_m": round(fairway, 1),
             "clearance_m": None if clear[0] == math.inf else round(clear[0], 1), "max_slope_pct": max_slope,
             "steep_m": round(steep_m, 1)}, clear[1]
+
+
+def blocked_m(k, pts):
+    """Meters of a drawn route over ground the planner keeps out of: {code: m}."""
+    q = [k.xy(p) for p in pts]
+    length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(q, q[1:]))
+    out, run = {}, 0.0
+    for a, b in zip(q, q[1:]):
+        seg = math.hypot(b[0] - a[0], b[1] - a[1])
+        n = max(1, int(seg))
+        for s in range(n):
+            pos = run + seg * (s + 0.5) / n
+            cl = k._cell((a[0] + (b[0] - a[0]) * (s + 0.5) / n, a[1] + (b[1] - a[1]) * (s + 0.5) / n))
+            code = k.code[cl[1] * k.w + cl[0]] if cl else 1
+            if code and HAND_END_M < pos < length - HAND_END_M:
+                out[code] = out.get(code, 0.0) + seg / n
+        run += seg
+    return out
 
 
 def flags_for(r, clear_code, spot_m):
@@ -148,8 +181,14 @@ def main():
         with open(LIBRARY, encoding="utf-8") as f:
             old = {r["id"]: r for r in json.load(f)["routes"]}
     today = datetime.date.today().isoformat()
+    cfg_path = coursedir.path(args.course, "course.json")
+    cfg = {}
+    if os.path.exists(cfg_path):
+        with open(cfg_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    hand = cfg.get("routes") or {}
 
-    routes, failed = [], []
+    routes, failed, legs, spot_at = [], [], [], {}
     for no in spots.order:
         nxt = spots.next_hole(no)["no"]
         keys = [f"tee:{no}"] + [f"aim:{no}:{i + 1}" for i in range(len(spots.holes[no].get("targets") or []))] \
@@ -157,7 +196,18 @@ def main():
         for a, b in zip(keys, keys[1:]):
             rid = f"h{no:02d}-{short(a, no)}-{short(b, no)}"
             pa, pb = spots.get(a), spots.get(b)
-            pts = spots.owned().plan(pa, pb, holes=spots.holes_for(a, b)) if pa and pb else None
+            for key, p in ((a, pa), (b, pb)):
+                if p:
+                    spot_at[key] = [round(p[0], 7), round(p[1], 7)]
+            legs.append({"id": rid, "hole": no, "from": a, "to": b,
+                         "from_label": spots.label(a), "to_label": spots.label(b)})
+            drawn = hand.get(rid) if pa and pb else None
+            if drawn:
+                # the drawn line, its ends moved onto where the stops are now
+                moved = max(k.length_m([drawn["pts"][0], pa]), k.length_m([drawn["pts"][-1], pb]))
+                pts = [list(pa)] + drawn["pts"][1:-1] + [list(pb)]
+            else:
+                pts = spots.owned().plan(pa, pb, holes=spots.holes_for(a, b)) if pa and pb else None
             if not pts:
                 failed.append(rid)
                 continue
@@ -171,8 +221,22 @@ def main():
             r["flags"] = flags_for(r, clear_code, spot_m)
             r["geom"] = hashlib.sha1(json.dumps(pts).encode()).hexdigest()[:12]
             prev = old.get(rid)
-            if prev and prev.get("geom") == r["geom"]:
+            if drawn:
+                r["hand"] = True
+                # what the planner would have kept off, instead of the near-miss warning
+                r["flags"] = [f for f in r["flags"] if not f.startswith("passes within")] \
+                    + [f"drawn over {OVER.get(c, 'blocked ground')} for {m:.0f} m" for c, m in sorted(blocked_m(k, pts).items())]
+                if moved <= HAND_MOVED_M:
+                    r.update({"status": "approved", "by": drawn.get("by"), "at": drawn.get("at"), "note": "Drawn by hand."})
+                else:
+                    r["flags"].append(f"a stop moved {moved:.0f} m since this route was drawn")
+                    r.update({"status": "proposed", "by": None, "at": None,
+                              "note": f"Drawn by hand, but a stop has moved {moved:.0f} m since: redraw it."})
+            elif prev and prev.get("geom") == r["geom"] and not prev.get("hand"):
                 r.update({x: prev.get(x) for x in ("status", "by", "at", "note")})
+            elif prev and prev.get("hand"):
+                r.update({"status": "proposed", "by": None, "at": None,
+                          "note": f"Planned again {today}: the hand-drawn route was removed."})
             elif prev and prev.get("status") != "proposed":
                 r.update({"status": "proposed", "by": None, "at": None,
                           "note": f"Route changed on rebuild {today}; was {prev['status']} by {prev.get('by')}."})
@@ -182,7 +246,8 @@ def main():
 
     g = k.grid_key()
     lib = {"built": today, "terrain": k.terrain, "steep_pct": STEEP_PCT, "flag_limits": FLAG,
-           "grid": {**g, "kx": k.kx, "ky": k.ky, "overlay": "review/keepout.png"}, "routes": routes}
+           "grid": {**g, "kx": k.kx, "ky": k.ky, "overlay": "review/keepout.png"},
+           "spots": spot_at, "legs": legs, "routes": routes}
     tmp = LIBRARY + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(lib, f, indent=1)

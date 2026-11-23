@@ -36,12 +36,17 @@ REASONS = {1: "outside the course", 2: "on or too close to a green", 3: "on a te
 # then anywhere on the fairway. Rough is the last choice, and so is another
 # hole's path (it leads the cart down the wrong hole). Without a hole (a live
 # trolley command) every path counts as the cart's own.
-COST_LINE, COST_PATH, COST_CENTRE, COST_FAIRWAY, COST_ROUGH = 1.0, 1.25, 1.8, 2.2, 3.5
+# COST_CENTRE stays above COST_PATH (a path always wins) but well under
+# COST_FAIRWAY, so a hole without a path is driven up its middle, not across it.
+COST_LINE, COST_PATH, COST_CENTRE, COST_FAIRWAY, COST_ROUGH = 1.0, 1.25, 1.4, 2.2, 3.5
 COST_OTHER_HOLE = 2.0   # times the path cost, on a path that belongs to another hole
 OWN_M = 50.0            # a path belongs to the nearest hole line within this; farther, to every hole
 CENTRE_M = 6.0          # "up the middle": within this of the hole line
 JOIN_M = 6.0            # a mapped path that stops this close to another is joined to it
-SNAP_M = 5.0            # a grid point this close to a mapped path is on it
+# a grid point this close to a mapped path is on it: must reach the edge of the
+# path band (one cell beside the line, so a cell centre up to ~6 m away), or a
+# run that ends on the band's edge isn't swapped for the mapped line
+SNAP_M = 7.0
 # Free ground right beside blocked ground costs this much more, and straightened
 # shortcuts don't run along it, so routes keep a cell's margin where they can
 # (GPS is good to a few meters). Cart paths are exempt.

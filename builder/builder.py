@@ -34,6 +34,8 @@ API (JSON; POSTs need the header X-Trolley-Client: 1, like the cart server):
                                      keep-out areas and drawn cart paths; rebuilds routes
     POST /api/courses/<id>/info      {"name", "notes"}   a new name rebuilds course.js
     POST /api/courses/<id>/stops     {"stops": {"tee:3": [lat, lon], "green:3": [...]}}  rebuilds routes
+    POST /api/courses/<id>/routes    {"routes": {"h03-tee-green": [[lat, lon], ...]}}  every hand-drawn
+                                     cart route (replaces the planned ones, approved); rebuilds routes
     POST /api/courses/<id>/photos?name=   raw image body (JPEG, PNG or WebP)
     POST /api/courses/<id>/photos/delete  {"name"}
     POST /api/courses/<id>/read-card {"photos": [names]}   read the card with Claude (cardreader.py)
@@ -320,13 +322,14 @@ def detail(cid):
     sc = read_json(lib(cid, "app", "scorecard.json"))
     cfg = read_json(lib(cid, "course.json"), {}) or {}
     rt = read_json(lib(cid, "server", "routes.json"))
-    routes = [{"hole": r["hole"], "pts": r["pts"], "flags": r.get("flags") or []} for r in rt["routes"]] if rt else []
+    routes = [{"id": r["id"], "hole": r["hole"], "pts": r["pts"], "flags": r.get("flags") or [],
+               "hand": bool(r.get("hand")), "status": r.get("status")} for r in rt["routes"]] if rt else []
     ups = sorted((j for j in _jobs.values() if j["course"] == cid and j.get("kind") == "update"),
                  key=lambda j: j["id"])
     return {**summary(cid), "course": c, "scorecard": sc, "config": cfg, "aerial": aerial(cid),
             "grid": rt and rt.get("grid"), "routes": routes, "photos": photos(cid),
             "last_update": public(ups[-1]) if ups else None,
-            "stops": stops_in_use(rt),
+            "stops": stops_in_use(rt), "legs": legs_of(rt),
             "card_reader": dict(zip(("ok", "why"), cardreader.available()))}
 
 
@@ -438,13 +441,70 @@ def save_stops(user, cid, stops):
 
 
 def stops_in_use(rt):
-    """Where each stop is, from the built routes: a route starts at its from
-    stop and ends at its to stop."""
-    out = {}
+    """Where each stop is: routes.json "spots", or (older builds) from the
+    routes: a route starts at its from stop and ends at its to stop."""
+    out = dict((rt or {}).get("spots") or {})
     for r in (rt or {}).get("routes", []):
         out.setdefault(r["from"], r["pts"][0])
         out.setdefault(r["to"], r["pts"][-1])
     return out
+
+
+def legs_of(rt):
+    """Every leg of the round (tee -> targets -> green -> next tee), planned or
+    not: routes.json "legs", or (older builds) the routes there are."""
+    if rt and rt.get("legs"):
+        return rt["legs"]
+    return [{x: r[x] for x in ("id", "hole", "from", "to", "from_label", "to_label")} for r in (rt or {}).get("routes", [])]
+
+
+HAND_END_M = 15  # a drawn route must start and end this close to its leg's stops
+
+
+def save_routes(user, cid, routes):
+    """Cart routes drawn by hand: {route id: [[lat, lon], ...]} for every leg
+    drawn (a leg left out goes back to the planner). Each runs from its leg's
+    stop to the next and may not cross a keep-out area; it goes in course.json
+    "routes" and tools/build_routes.py uses it, approved, instead of planning."""
+    cfg = read_json(lib(cid, "course.json"))
+    rt = read_json(lib(cid, "server", "routes.json"))
+    if cfg is None or rt is None:
+        return False, "this course has no course.json or cart routes, so it can't be rebuilt here"
+    if not isinstance(routes, dict) or len(routes) > 200:
+        return False, "bad routes"
+    legs = {g["id"]: g for g in legs_of(rt)}
+    spots = stops_in_use(rt)
+    try:
+        lines = _shapes([{"name": rid, "pts": pts} for rid, pts in routes.items()], cfg["bbox"], 2, "route")
+    except ValueError as e:
+        return False, str(e)
+    from keepout import CODES, KeepOut
+    k = KeepOut(course_js(cid), terrain=lib(cid, "server", "terrain.json"))
+    old = cfg.get("routes") or {}
+    out = {}
+    for rid, z in zip(routes, lines):
+        g, pts = legs.get(rid), z["pts"]
+        if not g:
+            return False, f"unknown route {rid!r}"
+        name = f"{g['from_label']} to {g['to_label']}"
+        for p, key in ((pts[0], g["from"]), (pts[-1], g["to"])):
+            if key not in spots or k.length_m([p, spots[key]]) > HAND_END_M:
+                return False, f"{name}: start and end the route at its stops"
+        for a, b in zip(pts, pts[1:]):
+            if any(0 <= i < k.w and 0 <= j < k.h and k.code[j * k.w + i] == CODES["nogo"]
+                   for i, j in k.cells_on(k.xy(a), k.xy(b))):
+                return False, f"{name} crosses a keep-out area"
+        prev = old.get(rid)
+        out[rid] = prev if prev and prev.get("pts") == pts else {"pts": pts, "by": user, "at": stamp()}
+    if busy(cid):
+        return False, "this course is being updated; try again when it's done"
+    with _lock:
+        cfg["routes"] = dict(sorted(out.items()))
+        if not cfg["routes"]:
+            del cfg["routes"]
+        write_json(lib(cid, "course.json"), cfg)
+        save_meta(cid, updated=stamp(), updated_by=user)
+    return queue_update(user, cid, "cart routes")
 
 
 def _shapes(items, bbox, least, what):
@@ -992,6 +1052,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(*save_scorecard(user, cid, body))
         if act == "stops":
             return self._reply(*save_stops(user, cid, body.get("stops")))
+        if act == "routes":
+            return self._reply(*save_routes(user, cid, body.get("routes")))
         if act == "nogo":
             return self._reply(*save_map_edits(user, cid, body.get("zones"), body.get("paths")))
         if act == "info":

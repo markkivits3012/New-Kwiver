@@ -5,7 +5,8 @@
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
 // USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS;
-// for Wi-Fi trouble, SCAN (what the radio hears) and TXP <quarter dBm> (until restart).
+// for Wi-Fi trouble, SCAN (what the radio hears) and TXP <quarter dBm> (until restart);
+// LOG (link events kept across restarts, with the battery voltage) and LOG CLEAR.
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
@@ -123,7 +124,7 @@ void readGps() {
 // One ADC reading jumps a few percent (noise, and the load changing with Wi-Fi
 // and the backlight), so average 16 readings every 0.5 s, smooth that over about
 // half a minute, and move the number shown only when it's 2% off.
-float batV = 0;
+float batV = 0, batNow = 0, batMin = 0;  // smoothed; the last 0.5 s average; lowest since start
 int batShown = -1;
 
 void readBattery() {
@@ -133,6 +134,8 @@ void readBattery() {
   uint32_t mv = 0;
   for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(BAT_ADC);
   float v = mv / 16 * 3 / 1000.0;
+  batNow = v;
+  if (!batMin || v < batMin) batMin = v;
   batV = batV ? batV + (v - batV) * 0.02 : v;  // first reading: take it as it is
   int p = constrain((int)((batV - 3.3) / (4.15 - 3.3) * 100 + 0.5), 0, 100);
   if (batShown < 0 || abs(p - batShown) >= 2 || p == 0 || p == 100) batShown = p;
@@ -298,6 +301,59 @@ void startAp() {
   WiFi.setTxPower(AP_TX_POWER);
 }
 
+// ---- event log ------------------------------------------------------------------
+// Link trouble that only shows on battery can't be watched over USB, so the remote
+// notes each change (Pi joined or left, link up or down, network restarted, start-up
+// with its reason) with the battery voltage, in flash so it survives a power loss.
+// Read it with LOG once back on USB. Changes are rare, so the writes are too.
+enum Ev : uint8_t { EV_BOOT, EV_JOIN, EV_LEAVE, EV_LINK, EV_UNLINK, EV_AP_RESTART };
+static const char *EV_NAMES[] = {"start", "pi joined", "pi left", "linked", "link lost", "network restarted"};
+struct LogEntry { uint16_t boot, mv; uint32_t up; uint8_t ev, extra; };
+static const int LOG_N = 64;
+LogEntry evlog[LOG_N];
+uint16_t logNext = 0, bootNo = 0;
+
+void logSave() {
+  prefs.begin("evlog", false);
+  prefs.putBytes("log", evlog, sizeof evlog);
+  prefs.putUShort("next", logNext);
+  prefs.end();
+}
+
+void logEvent(Ev ev, uint8_t extra = 0) {
+  evlog[logNext] = {bootNo, (uint16_t)(batNow * 1000), millis() / 1000, ev, extra};
+  logNext = (logNext + 1) % LOG_N;
+  logSave();
+}
+
+void logBegin() {
+  prefs.begin("evlog", false);
+  if (prefs.getBytes("log", evlog, sizeof evlog) != sizeof evlog) memset(evlog, 0, sizeof evlog);
+  logNext = prefs.getUShort("next", 0) % LOG_N;
+  bootNo = prefs.getUShort("boots", 0) + 1;
+  prefs.putUShort("boots", bootNo);
+  prefs.end();
+  logEvent(EV_BOOT, (uint8_t)esp_reset_reason());
+}
+
+void logWatch() {
+  static bool joined = false, link = false;
+  if (wifiUp() != joined) logEvent((joined = !joined) ? EV_JOIN : EV_LEAVE);
+  if (linked() != link) logEvent((link = !link) ? EV_LINK : EV_UNLINK);
+}
+
+void logPrint() {
+  Serial.printf("LOG start %u now, up %lus, battery %.2f V (lowest %.2f V since start)\n", bootNo,
+                (unsigned long)(millis() / 1000), batNow, batMin);
+  for (int i = 0; i < LOG_N; i++) {
+    const LogEntry &e = evlog[(logNext + i) % LOG_N];
+    if (!e.boot) continue;
+    Serial.printf("  start %u  %6lus  %.2f V  %s", e.boot, (unsigned long)e.up, e.mv / 1000.0, EV_NAMES[e.ev]);
+    if (e.ev == EV_BOOT) Serial.printf(" (reset %u%s)", e.extra, e.extra == ESP_RST_BROWNOUT ? ": brownout" : e.extra == ESP_RST_POWERON ? ": power on" : "");
+    Serial.println();
+  }
+}
+
 // Belt and braces: if the Wi-Fi driver reports the network stopped, start it again.
 // (It can't tell when the radio goes quiet; that was the transmit power, above.)
 bool apRunning() { return apOn && (WiFi.getMode() & WIFI_MODE_AP) && WiFi.softAPSSID() == ssid; }
@@ -308,6 +364,7 @@ void keepAp() {
   lastCheck = millis();
   if (apRunning()) return;
   apRestarts++;
+  logEvent(EV_AP_RESTART);
   Serial.printf("WARN Wi-Fi network not on the air, restarting (%lu)\n",(unsigned long)apRestarts);
   startAp();
 }
@@ -360,8 +417,15 @@ void serialCommand() {
                     isPaired, ssid.c_str(), AP_CHANNEL, apRunning(), (unsigned long)apRestarts, (int)WiFi.getTxPower(), wifiUp(), linked(), pi.trolley, pi.hole,
                     (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct(),
                     (unsigned long)(millis() / 1000), (int)esp_reset_reason());
+    } else if (line == "LOG") {
+      logPrint();
+    } else if (line == "LOG CLEAR") {
+      memset(evlog, 0, sizeof evlog);
+      logNext = 0;
+      logSave();
+      Serial.println("OK log cleared");
     } else if (line.length()) {
-      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN, TXP <quarter dBm>");
+      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN, TXP <quarter dBm>, LOG, LOG CLEAR");
     }
     line = "";
   }
@@ -473,6 +537,7 @@ void setup() {
   GPS.begin(GPS_BAUDS[0], SERIAL_8N1, GPS_RX, GPS_TX);
   baudSince = millis();
   readBattery();  // before the first screen is drawn
+  logBegin();
 
   gfx->begin();
   touchBegin();
@@ -502,6 +567,7 @@ void loop() {
   lastTick = millis();
   keepAp();
   network();
+  logWatch();
   powerKey();
   if (logoUntil && !logoDone()) {
     delay(2);

@@ -120,6 +120,15 @@ Pi still can't join, the channel may be crowded (two smart bulbs on channel 6
 once locked the remote out of the Pi's old hotspot): set `AP_CHANNEL` in
 `src/main.cpp` to 1 or 6 and flash the remote again.
 
+**Link drops now and then:** `LOG` on the serial monitor lists the remote's
+last 64 link events, kept through restarts and power loss: each start (with
+why: reset 1 is power on, 9 a brownout), the Pi joining or leaving, the link
+going or coming back, the network restarting, each with the time since that
+start and the battery voltage. Plug the remote in after the drops and read
+it: new starts mean the board lost power; the Pi leaving with the voltage
+falling points at the battery; with it steady, at the Pi or range.
+`LOG CLEAR` empties it.
+
 **Network not listed anywhere (Pi or phone) though `ap=1`:** the radio has gone
 quiet. At full power (19.5–20 dBm) this board stops being heard within seconds
 while still receiving and reporting the network up, so the firmware runs it at

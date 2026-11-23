@@ -96,9 +96,19 @@ cat > "$HELPER" <<'EOF'
 CON=golfmap-remote
 nmcli -t -f NAME connection show --active | grep -qx "$CON" && exit 0
 SSID=$(nmcli -g 802-11-wireless.ssid connection show "$CON") || exit 0
-# Only when it's in range: "connection up" drops the current Wi-Fi first.
+# Only when it's in range.
 nmcli -t -f SSID device wifi list --rescan yes 2>/dev/null | grep -qxF "$SSID" || exit 0
-nmcli --wait 20 connection up "$CON" >/dev/null 2>&1
+# Leave the other Wi-Fi first and give the chip a moment: going straight from
+# one network to the remote, the Pi's chip is still tied to the old access point
+# and every try is refused (status 16, from the old network's BSSID).
+if nmcli -t -f DEVICE,STATE device | grep -qx "wlan0:connected"; then
+  nmcli device disconnect wlan0 >/dev/null 2>&1
+  sleep 3
+fi
+if ! nmcli --wait 20 connection up "$CON" >/dev/null 2>&1; then
+  # let NetworkManager go back to the home Wi-Fi; the next run tries again
+  nmcli device set wlan0 autoconnect yes >/dev/null 2>&1
+fi
 exit 0
 EOF
 chmod 755 "$HELPER"

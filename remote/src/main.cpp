@@ -1,40 +1,34 @@
-// Handheld remote for the golf cart: reads the BK-880 GPS, runs a small Wi-Fi
-// network that the Pi joins, sends a signed heartbeat with its position every second, and
+// Handheld remote for the golf cart: reads the BK-880 GPS, sends a signed heartbeat
+// with its position every second to the cart's radio bridge over ESP-NOW, and
 // carries STOP, "next tee" and scores to the Pi. Wire format and session
 // rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
-// USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS;
-// for Wi-Fi trouble, SCAN (what the radio hears) and TXP <quarter dBm> (until restart);
-// LOG (link events kept across restarts, with the battery voltage) and LOG CLEAR.
+// USB serial commands (115200): PAIR <32-hex key>, UNPAIR, STATUS; for radio
+// trouble, TXP <quarter dBm> (until restart); LOG (link events kept across
+// restarts, with the battery voltage) and LOG CLEAR.
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <TinyGPSPlus.h>
 #include <WiFi.h>
-#include <WiFiUdp.h>
 #include <Wire.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
 #include <lvgl.h>
 #include <mbedtls/md.h>
 
 #include "board.h"
+#include "espnow_link.h"
 #include "logo.h"
 #include "remote.h"
 
-static const IPAddress PI_IP(10, 42, 0, 1);
-static const uint16_t PI_PORT = 8091;
-// The remote is the access point and the Pi joins it (pi/hotspot.sh): the Pi's
-// Wi-Fi chip ran a poor hotspot (WPA3 replies never sent, stale stations that
-// locked the remote out until a restart) but is a solid client.
-static const IPAddress MY_IP(10, 42, 0, 2);  // the Pi sets itself 10.42.0.1
-static const int AP_CHANNEL = 11;
-static const int AP_MAX_STATIONS = 1;        // only the Pi
-// At full power (19.5-20 dBm) this board's network goes off the air within seconds:
-// the radio still receives and reports the network up, but nothing hears it. Tested
-// beside the Pi: 8.5 to 17 dBm all fine, 19.5 dropped in 10 s, 20 never seen.
-static const wifi_power_t AP_TX_POWER = WIFI_POWER_15dBm;
-static const uint32_t AP_CHECK_MS = 5000;    // restart the network if it isn't on the air
+// No Wi-Fi network: ESP-NOW to the radio bridge on the Pi's USB (../../bridge). The
+// Pi's own Wi-Fi chip couldn't hold a link with this board either way round.
+// At full power (19.5-20 dBm) this board's radio goes deaf to the other end within
+// seconds (seen as its Wi-Fi network vanishing): 8.5 to 17 dBm were all fine.
+static const wifi_power_t TX_POWER = WIFI_POWER_15dBm;
 static const uint32_t SEND_MS = 1000;      // hello / heartbeat
 static const uint32_t LINK_MS = 3000;      // no ack this long: link lost
 static const uint32_t REHELLO_MS = 10000;  // no ack this long: start a new session
@@ -52,15 +46,16 @@ Arduino_GFX *gfx = new Arduino_ST7789(bus, LCD_RST, 0, true, LCD_W, LCD_H, 0, LC
 HardwareSerial GPS(1);
 TinyGPSPlus gps;
 TinyGPSCustom ggaQ(gps, "GPGGA", 6), gnggaQ(gps, "GNGGA", 6);  // fix quality
-WiFiUDP udp;
 Preferences prefs;
 PiInfo pi;
 
-String ssid, pass;
 uint8_t key[16];
 bool isPaired = false;
-volatile bool apOn = false;  // set by the Wi-Fi driver's AP start / stop events
-uint32_t apStarted = 0, apRestarts = 0;
+uint8_t bridge[6];               // the cart's radio, learnt from its first good reply
+bool haveBridge = false;
+volatile uint32_t delivered = 0;  // millis() the bridge last acknowledged a frame
+QueueHandle_t rx;
+espl::Assembler rxAsm;
 
 char sid[17] = "";       // session from the Pi's welcome; empty = say hello
 char nonce[9] = "";
@@ -87,14 +82,16 @@ void mac(const char *body, size_t n, char out[33]) {
   for (int i = 0; i < 16; i++) sprintf(out + 2 * i, "%02x", h[i]);
 }
 
-void sendSigned(const char *body) {
-  char m[33];
-  mac(body, strlen(body), m);
-  udp.beginPacket(PI_IP, PI_PORT);
-  udp.write((const uint8_t *)m, 32);
-  udp.write(' ');
-  udp.write((const uint8_t *)body, strlen(body));
-  udp.endPacket();
+// hello goes to everyone (the bridge may be new); the rest straight to the bridge,
+// which acknowledges each frame, so delivery shows on the "cart" status word
+void sendSigned(const char *body, bool toAll = false) {
+  char m[espl::MAX_MSG + 1];
+  int n = strlen(body);
+  if (33 + n > espl::MAX_MSG) return;
+  mac(body, n, m);
+  m[32] = ' ';
+  memcpy(m + 33, body, n);
+  espl::send(toAll || !haveBridge ? espl::BCAST : bridge, m, 33 + n);
 }
 
 // ---- GPS and battery ------------------------------------------------------------------
@@ -145,8 +142,7 @@ int batteryPct() { return batShown < 0 ? 0 : batShown; }
 
 // ---- link -----------------------------------------------------------------------
 bool paired() { return isPaired; }
-bool wifiUp() { return WiFi.softAPgetStationNum() > 0; }  // the Pi has joined
-void startAp();
+bool radioUp() { return haveBridge && delivered && millis() - delivered < LINK_MS; }  // the bridge hears us
 bool linked() { return sid[0] && lastAck && millis() - lastAck < LINK_MS; }
 
 void stopNow() {
@@ -167,7 +163,7 @@ void sendHello() {
   snprintf(nonce, sizeof nonce, "%08lx", (unsigned long)esp_random());
   char b[64];
   snprintf(b, sizeof b, "{\"k\":\"hello\",\"n\":\"%s\"}", nonce);
-  sendSigned(b);
+  sendSigned(b, true);
 }
 
 void sendHeartbeat() {
@@ -206,16 +202,33 @@ void sendCmd() {
 
 int intOr(JsonVariantConst v) { return v.is<int>() ? v.as<int>() : -1; }
 
+void onRecv(const uint8_t *from, const uint8_t *d, int n) {  // Wi-Fi task: just queue it
+  espl::Frame f;
+  if (n <= 0 || n > (int)sizeof f.d) return;
+  memcpy(f.mac, from, 6);
+  f.len = n;
+  memcpy(f.d, d, n);
+  xQueueSend(rx, &f, 0);
+}
+
+void onSent(const uint8_t *to, esp_now_send_status_t s) {
+  if (s == ESP_NOW_SEND_SUCCESS && haveBridge && !memcmp(to, bridge, 6)) delivered = millis();
+}
+
 void readReplies() {
-  int n;
-  while ((n = udp.parsePacket()) > 0) {
-    char buf[640];
-    n = udp.read(buf, sizeof buf - 1);
+  espl::Frame f;
+  while (xQueueReceive(rx, &f, 0) == pdTRUE) {
+    int n = rxAsm.feed(f);
+    char *buf = rxAsm.buf;
     if (n < 34 || buf[32] != ' ') continue;
-    buf[n] = 0;
     char m[33];
     mac(buf + 33, n - 33, m);
     if (memcmp(m, buf, 32) != 0) continue;  // not from our Pi
+    if (!haveBridge || memcmp(bridge, f.mac, 6)) {  // a signed reply: that's the cart's radio
+      memcpy(bridge, f.mac, 6);
+      haveBridge = true;
+      delivered = millis();
+    }
     JsonDocument d;
     if (deserializeJson(d, buf + 33)) continue;
     const char *k = d["k"] | "";
@@ -246,8 +259,8 @@ void readReplies() {
 }
 
 void network() {
-  if (!isPaired || !wifiUp()) return;
   readReplies();
+  if (!isPaired) return;
   if (stopLeft && millis() >= nextStop) {
     sendStop();
     stopLeft--;
@@ -283,31 +296,34 @@ bool parseKey(const String &hex, uint8_t out[16]) {
 
 void loadPairing() {
   prefs.begin("remote", true);
-  ssid = prefs.getString("ssid", "");
-  pass = prefs.getString("pass", "");
-  isPaired = ssid.length() && parseKey(prefs.getString("key", ""), key);
+  isPaired = parseKey(prefs.getString("key", ""), key);
   prefs.end();
   sid[0] = 0;
-  startAp();
+  haveBridge = false;
 }
 
-void startAp() {
-  WiFi.softAPdisconnect(true);
-  apStarted = millis();
-  if (!isPaired) return;
-  WiFi.softAPConfig(MY_IP, MY_IP, IPAddress(255, 255, 255, 0));
-  if (!WiFi.softAP(ssid.c_str(), pass.c_str(), AP_CHANNEL, 0, AP_MAX_STATIONS))
-    Serial.println("ERR Wi-Fi network didn't start");
-  WiFi.setTxPower(AP_TX_POWER);
+void radioBegin() {
+  rx = xQueueCreate(16, sizeof(espl::Frame));
+  WiFi.persistent(false);  // no network to join: the radio only carries ESP-NOW
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect();
+  esp_wifi_set_channel(espl::CHANNEL, WIFI_SECOND_CHAN_NONE);
+  WiFi.setTxPower(TX_POWER);
+  if (esp_now_init() != ESP_OK) Serial.println("ERR ESP-NOW didn't start");
+  esp_wifi_config_espnow_rate(WIFI_IF_STA, WIFI_PHY_RATE_1M_L);  // slowest rate reaches farthest
+  esp_now_register_recv_cb(onRecv);
+  esp_now_register_send_cb(onSent);
 }
 
 // ---- event log ------------------------------------------------------------------
 // Link trouble that only shows on battery can't be watched over USB, so the remote
-// notes each change (Pi joined or left, link up or down, network restarted, start-up
-// with its reason) with the battery voltage, in flash so it survives a power loss.
-// Read it with LOG once back on USB. Changes are rare, so the writes are too.
+// notes each change (cart's radio heard or lost, link up or down, start-up with its
+// reason) with the battery voltage, in flash so it survives a power loss. Read it
+// with LOG once back on USB. Changes are rare, so the writes are too.
+// (Codes 1, 2 and 5 meant "pi joined", "pi left" and "network restarted" when the
+// link was Wi-Fi; an old log shows them with today's names.)
 enum Ev : uint8_t { EV_BOOT, EV_JOIN, EV_LEAVE, EV_LINK, EV_UNLINK, EV_AP_RESTART };
-static const char *EV_NAMES[] = {"start", "pi joined", "pi left", "linked", "link lost", "network restarted"};
+static const char *EV_NAMES[] = {"start", "cart radio heard", "cart radio lost", "linked", "link lost", "network restarted"};
 struct LogEntry { uint16_t boot, mv; uint32_t up; uint8_t ev, extra; };
 static const int LOG_N = 64;
 LogEntry evlog[LOG_N];
@@ -338,7 +354,7 @@ void logBegin() {
 
 void logWatch() {
   static bool joined = false, link = false;
-  if (wifiUp() != joined) logEvent((joined = !joined) ? EV_JOIN : EV_LEAVE);
+  if (radioUp() != joined) logEvent((joined = !joined) ? EV_JOIN : EV_LEAVE);
   if (linked() != link) logEvent((link = !link) ? EV_LINK : EV_UNLINK);
 }
 
@@ -354,21 +370,6 @@ void logPrint() {
   }
 }
 
-// Belt and braces: if the Wi-Fi driver reports the network stopped, start it again.
-// (It can't tell when the radio goes quiet; that was the transmit power, above.)
-bool apRunning() { return apOn && (WiFi.getMode() & WIFI_MODE_AP) && WiFi.softAPSSID() == ssid; }
-
-void keepAp() {
-  static uint32_t lastCheck = 0;
-  if (!isPaired || millis() - apStarted < AP_CHECK_MS || millis() - lastCheck < AP_CHECK_MS) return;
-  lastCheck = millis();
-  if (apRunning()) return;
-  apRestarts++;
-  logEvent(EV_AP_RESTART);
-  Serial.printf("WARN Wi-Fi network not on the air, restarting (%lu)\n",(unsigned long)apRestarts);
-  startAp();
-}
-
 void serialCommand() {
   static String line;
   while (Serial.available()) {
@@ -379,21 +380,18 @@ void serialCommand() {
     }
     line.trim();
     if (line.startsWith("PAIR ")) {
-      int a = line.indexOf(' ', 5), b = line.indexOf(' ', a + 1);
-      String s = line.substring(5, a), p = line.substring(a + 1, b), k = line.substring(b + 1);
+      // the key is the last word: an old "PAIR <ssid> <password> <key>" line still works
+      String k = line.substring(line.lastIndexOf(' ') + 1);
       uint8_t tmp[16];
-      if (a < 0 || b < 0 || !parseKey(k, tmp)) {
-        Serial.println("ERR expected: PAIR <ssid> <password> <32 hex key>");
-      } else if (s.length() > 32 || p.length() < 8 || p.length() > 63) {
-        Serial.println("ERR the network name is up to 32 characters, the password 8 to 63");
+      if (!parseKey(k, tmp)) {
+        Serial.println("ERR expected: PAIR <32 hex key>");
       } else {
         prefs.begin("remote", false);
-        prefs.putString("ssid", s);
-        prefs.putString("pass", p);
+        prefs.clear();  // drops the Wi-Fi name and password of the old link
         prefs.putString("key", k);
         prefs.end();
         loadPairing();
-        Serial.printf("OK paired with %s\n", s.c_str());
+        Serial.println("OK paired");
       }
     } else if (line == "UNPAIR") {
       prefs.begin("remote", false);
@@ -401,20 +399,14 @@ void serialCommand() {
       prefs.end();
       loadPairing();
       Serial.println("OK unpaired");
-    } else if (line == "SCAN") {  // diagnostic: can the radio hear anything?
-      WiFi.mode(WIFI_AP_STA);
-      int n = WiFi.scanNetworks();
-      Serial.printf("SCAN %d networks\n", n);
-      for (int i = 0; i < n && i < 12; i++)
-        Serial.printf("  ch=%d rssi=%d %s\n", WiFi.channel(i), WiFi.RSSI(i), WiFi.SSID(i).c_str());
-      WiFi.scanDelete();
-      WiFi.mode(WIFI_AP);
     } else if (line.startsWith("TXP ")) {  // diagnostic, until restart: power in quarter dBm (60 = 15 dBm)
       WiFi.setTxPower((wifi_power_t)constrain(line.substring(4).toInt(), 8, 80));
       Serial.printf("OK txp=%d\n", (int)WiFi.getTxPower());
     } else if (line == "STATUS") {
-      Serial.printf("paired=%d ssid=%s ch=%d ap=%d ap_restarts=%lu txp=%d pi_joined=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%% up=%lus reset=%d\n",
-                    isPaired, ssid.c_str(), AP_CHANNEL, apRunning(), (unsigned long)apRestarts, (int)WiFi.getTxPower(), wifiUp(), linked(), pi.trolley, pi.hole,
+      char b[13] = "none";
+      if (haveBridge) snprintf(b, sizeof b, "%02x%02x%02x%02x%02x%02x", bridge[0], bridge[1], bridge[2], bridge[3], bridge[4], bridge[5]);
+      Serial.printf("paired=%d me=%s ch=%d txp=%d bridge=%s radio=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%% up=%lus reset=%d\n",
+                    isPaired, WiFi.macAddress().c_str(), espl::CHANNEL, (int)WiFi.getTxPower(), b, radioUp(), linked(), pi.trolley, pi.hole,
                     (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct(),
                     (unsigned long)(millis() / 1000), (int)esp_reset_reason());
     } else if (line == "LOG") {
@@ -425,7 +417,7 @@ void serialCommand() {
       logSave();
       Serial.println("OK log cleared");
     } else if (line.length()) {
-      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN, TXP <quarter dBm>, LOG, LOG CLEAR");
+      Serial.println("ERR commands: PAIR <key>, UNPAIR, STATUS, TXP <quarter dBm>, LOG, LOG CLEAR");
     }
     line = "";
   }
@@ -548,13 +540,7 @@ void setup() {
   lvBegin();
   uiBegin();  // drawn when the logo goes
 
-  WiFi.persistent(false);  // the network comes from the pairing, not the core's saved config
-  WiFi.onEvent([](arduino_event_id_t e, arduino_event_info_t) {
-    if (e == ARDUINO_EVENT_WIFI_AP_START) apOn = true;
-    if (e == ARDUINO_EVENT_WIFI_AP_STOP) apOn = false;
-  });
-  WiFi.mode(WIFI_AP);
-  udp.begin(PI_PORT);
+  radioBegin();
   loadPairing();
 }
 
@@ -565,7 +551,6 @@ void loop() {
   readBattery();
   lv_tick_inc(millis() - lastTick);
   lastTick = millis();
-  keepAp();
   network();
   logWatch();
   powerKey();

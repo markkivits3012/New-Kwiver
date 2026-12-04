@@ -20,8 +20,8 @@ has to be pip-installed on the Pi.
                                           # plus a pretend handheld remote
 
 Binds to 127.0.0.1 by default: the kiosk browser runs on the same Pi and
-nothing else needs to reach it. The handheld remote is separate: UDP port 8091
-on 10.42.0.1 only (the Pi on the remote's own Wi-Fi), signed with the pairing key in
+nothing else needs to reach it. The handheld remote is separate: it reaches the
+Pi through the radio bridge on USB (bridge/, ESP-NOW), signed with the pairing key in
 <log-dir>/remote.key (see remote.py and remote/PROTOCOL.md).
 
 Trolley API (only when a trolley is configured; see trolley.py):
@@ -419,7 +419,7 @@ def screen_hole():
 
 def start_remote(args):
     """The handheld remote's listener. Always on: it waits quietly until
-    pi/hotspot.sh has written the pairing key and the Pi has joined the remote's Wi-Fi."""
+    pi/pair-remote.sh has written the pairing key and the radio bridge is plugged in."""
     def stop():
         gate = _trolley["gate"]
         if gate:
@@ -456,10 +456,8 @@ def start_remote(args):
                 "card": {"par": [p or 0 for p in _screen["par"]], "sc": [v or 0 for v in _screen["sc"]]}}
 
     key = remote.mock_key() if args.mock_remote else None
-    bind = args.remote_bind or ("127.0.0.1" if args.mock_remote else remote.HOTSPOT_IP)
-    _remote["link"] = remote.RemoteLink(os.path.join(args.log_dir, remote.KEY_FILE), bind,
-                                        on_stop=stop, trolley_state=trolley_state,
-                                        any_source=args.mock_remote, key=key,
+    _remote["link"] = remote.RemoteLink(os.path.join(args.log_dir, remote.KEY_FILE), args.remote_bridge,
+                                        on_stop=stop, trolley_state=trolley_state, key=key,
                                         on_drive=drive, on_next_tee=next_tee, on_score=remote_score,
                                         info=info)
     if args.mock_remote:
@@ -481,8 +479,8 @@ def main():
                     help="refuse Next tee / Green side unless an approved route covers it")
     ap.add_argument("--mock-remote", action="store_true",
                     help="add a pretend handheld remote talking to the listener on 127.0.0.1")
-    ap.add_argument("--remote-bind", default=None,
-                    help=f"address the remote listener binds (default {remote.HOTSPOT_IP}, the Pi on the remote's Wi-Fi)")
+    ap.add_argument("--remote-bridge", default=remote.BRIDGE_GLOB,
+                    help=f"the radio bridge's serial device: paths or globs, space-separated, first match wins (default {remote.BRIDGE_GLOB})")
     ap.add_argument("--review", action="store_true",
                     help="enable the route review page and its API (PC only, not the Pi)")
     ap.add_argument("--log-dir", default=os.path.join(APP_DIR, "..", "logs"),

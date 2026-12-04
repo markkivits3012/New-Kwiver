@@ -7,17 +7,18 @@ README.md (using the app) and BUILDING.md (adding courses, packaging, installing
 
 An offline GPS yardage map for a golf cart: a Raspberry Pi 4 (Raspberry Pi OS,
 Debian 13 trixie, labwc desktop) with a 5" 800×480 resistive touchscreen and a
-USB GPS read through gpsd. Chromium runs full screen (kiosk) against a local
+GPS read through gpsd (on UART5 of the GPIO header; USB also works). Chromium runs full screen (kiosk) against a local
 Python server. **The Pi has no internet on the course.**
 
 | Path | What |
 |---|---|
 | `app/` | Front end: `index.html`, `app.js` (map, holes, tees, next-hole prompt), `menus.js` (Menu / Score / Settings), `style.css` |
-| `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's UDP link) |
+| `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's link, through the radio bridge) |
 | `remote/` | Handheld remote firmware (ESP32-S3, Arduino under PlatformIO); `PROTOCOL.md` is the wire format, keep it and `server/remote.py` in step; screens are LVGL in `src/ui.cpp`, check them with `remote/sim/render.py` |
+| `bridge/` | Radio bridge firmware (ESP32-S3 DevKitC-1 or C3, PlatformIO; wired to the Pi's UART2, USB for checks): ESP-NOW to the remote, whole messages to the Pi as serial lines; framing shared with the remote in `remote/include/espnow_link.h` |
 | `motor/` | Wheel motor controller firmware (NodeMCU/ESP8266 + two ZS-X11H boards, PlatformIO); fails safe on its own (commands time out) |
 | `courses/<id>/` | Every course except Tashua Knolls, which stays at the project root |
-| `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `hotspot.sh`, `golf-map.service` |
+| `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `pair-remote.sh`, `gpio-serial.sh` (GPS on UART5, bridge on UART2), `golf-map.service` |
 | `tools/` | Course building (`new_course.py`, `build_all.py`, `build_course.py`, fetchers), `make_update.py` (USB package) |
 | `builder/` | Kwiver Golf course admin site: PC-only web page with a shared course library in `builder/work/courses/` (build from OSM, preview, scorecard, keep-out areas, download/copy to repo). `map.js` draws courses; `cardreader.py` reads scorecard photos with Claude (optional `anthropic` SDK + `ANTHROPIC_API_KEY`, PC only); logos in `Images/`. May use the PC's internet, never runs on the Pi |
 | `_pi-snapshot/` | Gitignored raw copy taken from the Pi. Reference only; never edit |

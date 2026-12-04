@@ -12,7 +12,8 @@ building the package, installing on the Pi, picking the course and fixing touch.
 ## Quick start on the Pi
 
 1. Raspberry Pi OS **with desktop** (Bookworm or later) on the Pi 4, touchscreen
-   working, USB GPS plugged in. Internet is needed **only during install** (apt packages).
+   working, GPS plugged in (USB, or on the GPIO header: run `sudo bash pi/gpio-serial.sh`
+   after install). Internet is needed **only during install** (apt packages).
 2. Copy this whole folder to the Pi (USB stick or `scp`), then:
 
    ```bash
@@ -214,11 +215,13 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `builder/`, `tools/import_course.py`, `tools/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
 | `app/touchtest.html`, `pi/set-touch.sh` | Touch calibration page and the script that applies it |
 | `pi/set-course.sh` | Picks the course the Pi shows |
+| `pi/gpio-serial.sh` | GPS and radio bridge on the GPIO header instead of USB (the USB 3 ports' noise drowns the GPS): GPS on UART5 (pins 32/33/34, `/dev/gps-uart` for gpsd), bridge on UART2 (pins 27/28/30, `/dev/golfmap-bridge`) |
 | `tools/make_test_course.py` | Builds a made-up test course from `courses/<id>/course-def.json` |
 | `app/menus.js`, `server/store.py` | Menu, Score and Settings screens; saved course, handicap, tees and rounds (`/var/lib/golf-map/` on the Pi) |
 | `pi/update.sh`, `tools/make_update.py` | Update the Pi from a USB stick, no internet needed |
 | `remote/` | Handheld remote: ESP32-S3 firmware (PlatformIO), [PROTOCOL.md](remote/PROTOCOL.md), flashing and pairing |
-| `server/remote.py`, `pi/hotspot.sh` | The Pi's side of the remote: UDP listener (plus `--mock-remote`), and joining the remote's Wi-Fi plus the pairing key |
+| `bridge/` | Radio bridge: an ESP32 on the Pi's USB that carries the remote's link over ESP-NOW ([README](bridge/README.md)) |
+| `server/remote.py`, `pi/pair-remote.sh` | The Pi's side of the remote: reads the bridge over serial, wired to UART2 or on USB (plus `--mock-remote` over UDP), and the pairing key |
 | `server/coursedir.py` | Where each course's files live (`--course`; Tashua is the default) |
 | `app/view3d.js`, `app/terrain3d/` | 3D view (WebGL) and its lidar heightmaps |
 | `tools/fetch_elevation.py` | Downloads the heightmaps for the 3D view |

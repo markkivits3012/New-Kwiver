@@ -11,7 +11,7 @@ PiInfo pi;
 uint32_t stopPressed = 0;
 uint32_t nowMs() { return 100000; }
 bool paired() { return true; }
-bool wifiUp() { return true; }
+bool radioUp() { return true; }
 bool linked() { return true; }
 bool fixFresh() { return true; }
 int fixSats() { return 9; }

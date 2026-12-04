@@ -9,7 +9,7 @@ follow the golfer (not built yet; see [PROTOCOL.md](PROTOCOL.md)).
 |---|---|
 | Board | Waveshare **ESP32-S3-Touch-LCD-1.69**: ESP32-S3, 240×280 ST7789V2 LCD, CST816T touch, LiPo charger |
 | GPS | Beitian **BK-880**: u-blox chip (M10 on current units, M8 on older), NMEA over a 3.3 V UART |
-| Link | The remote's own Wi-Fi network, which the Pi joins (`pi/hotspot.sh`); UDP, signed with a pairing key |
+| Link | ESP-NOW to the radio bridge, an ESP32 on the Pi's USB ([`../bridge`](../bridge/README.md)); signed with a pairing key (`pi/pair-remote.sh`) |
 
 The firmware is Arduino C++ built with PlatformIO. [`src/main.cpp`](src/main.cpp)
 has the GPS, the link and the pairing; [`src/ui.cpp`](src/ui.cpp) has the screens,
@@ -60,29 +60,29 @@ at 9600. Put the GPS where it sees the sky, not under the screen or a hand.
 
 ## Pairing
 
-The Pi makes a network name, a password and a pairing key; the remote runs a
-Wi-Fi network with that name and password, and the Pi joins it. Only a remote with the key can talk to the cart: anything else is
-ignored, so nobody else can stop the trolley, fake your position or (later)
-make the cart follow them.
+The Pi makes a pairing key and the remote takes it from a `PAIR` line. Only a
+remote with the key can talk to the cart: anything else is ignored, so nobody
+else can stop the trolley, fake your position or (later) make the cart follow
+them. The remote reaches the Pi through the **radio bridge**
+([`../bridge/README.md`](../bridge/README.md)): set that up first.
 
 1. **On the Pi**, with the USB stick in:
 
    ```bash
-   sudo bash tashua-golf-map/pi/hotspot.sh /media/fampi/7CC9-3CC7
+   sudo bash tashua-golf-map/pi/pair-remote.sh /media/fampi/7CC9-3CC7
    ```
 
-   It sets the Pi up to join the remote's network whenever it's in range (a
-   timer checks every 20 s) and writes one line to `golfmap-remote.txt` on the
-   stick:
+   It makes the key (or keeps the one there), removes the old Wi-Fi link to the
+   remote if it's still set up, says whether the bridge is plugged in, and writes
+   one line to `golfmap-remote.txt` on the stick:
 
    ```
-   PAIR golfmap-ab12 <password> <32-character key>
+   PAIR <32-character key>
    ```
 
-   Re-running it keeps the same network, password and key, so a paired remote
-   stays paired. With the remote off, the Pi keeps any other Wi-Fi it's on
-   (home, office); while it's on the remote's network it has no other Wi-Fi.
-   `sudo bash pi/hotspot.sh off` stops it joining the remote.
+   Re-running it keeps the same key, so a paired remote stays paired. A remote
+   paired before the bridge (`PAIR <name> <password> <key>`) keeps working: the
+   key is the same.
 
 2. **On the PC**, with the remote plugged in by USB:
 
@@ -93,8 +93,8 @@ make the cart follow them.
 
    `pio device monitor` doesn't show what you type: add `--echo`. On Windows,
    paste with a right-click. Paste the whole `PAIR ...` line and press Enter.
-   The remote answers `OK paired with golfmap-ab12`. Type `STATUS` to see its
-   state. Close the monitor with Ctrl+C.
+   The remote answers `OK paired`. Type `STATUS` to see its state. Close the
+   monitor with Ctrl+C.
 
 3. Delete `golfmap-remote.txt` from the stick: it holds the key.
 
@@ -103,38 +103,33 @@ Within a few seconds the remote shows **Linked**, and the cart's
 its distance from the cart and its battery.
 
 To pair with a new key (a lost remote): on the Pi,
-`sudo rm /var/lib/golf-map/remote.key && sudo bash tashua-golf-map/pi/hotspot.sh <stick>`,
+`sudo rm /var/lib/golf-map/remote.key && sudo bash tashua-golf-map/pi/pair-remote.sh <stick>`,
 then pair the remote again. `UNPAIR` on the serial monitor wipes a remote.
 
-**Stuck on *No cart*:** the Pi hasn't joined the remote's network. Give it up
-to a minute after switching the remote on. `STATUS` on the serial monitor shows
-`ap=` (1: the Wi-Fi driver says the network is up; the remote checks every 5 s
-and restarts it if not, counted in `ap_restarts=`), `txp=` (transmit power in
-quarter dBm), `pi_joined=`, and `up=` (seconds since the remote started) with
-`reset=` (why it last restarted). On the Pi, `nmcli connection show --active`
-should list `golfmap-remote`, and `nmcli device wifi list` should show the
-remote's network on channel 11. If it's listed but the Pi won't join, the remote
-has a different password: run `sudo bash tashua-golf-map/pi/hotspot.sh` and send
-the remote the `PAIR` line it prints. If the password is right and the signal strong but the
-Pi still can't join, the channel may be crowded (two smart bulbs on channel 6
-once locked the remote out of the Pi's old hotspot): set `AP_CHANNEL` in
-`src/main.cpp` to 1 or 6 and flash the remote again.
+**Stuck on *No cart*:** the bridge isn't acknowledging. The cart's
+**Settings → Remote control** card says *Radio bridge not plugged in* if the Pi
+can't find it. `STATUS` on the remote's serial monitor shows `bridge=` (the
+bridge's address once it has answered, else `none`), `radio=` (1: the bridge
+acknowledges what the remote sends), `txp=` (transmit power in quarter dBm),
+and `up=` (seconds since the remote started) with `reset=` (why it last
+restarted). The bridge prints a `# bridge ...` line every 10 s with the frames
+it has heard; if that count doesn't grow with the remote on, the two can't hear
+each other (both must be on channel 11: `espl::CHANNEL` in
+`include/espnow_link.h`).
 
 **Link drops now and then:** `LOG` on the serial monitor lists the remote's
 last 64 link events, kept through restarts and power loss: each start (with
-why: reset 1 is power on, 9 a brownout), the Pi joining or leaving, the link
-going or coming back, the network restarting, each with the time since that
-start and the battery voltage. Plug the remote in after the drops and read
-it: new starts mean the board lost power; the Pi leaving with the voltage
-falling points at the battery; with it steady, at the Pi or range.
-`LOG CLEAR` empties it.
+why: reset 1 is power on, 9 a brownout), the cart's radio heard or lost, the
+link going or coming back, each with the time since that start and the battery
+voltage. Plug the remote in after the drops and read it: new starts mean the
+board lost power; the radio lost with the voltage falling points at the
+battery; with it steady, at range. `LOG CLEAR` empties it. (Entries from the
+Wi-Fi days show as "cart radio heard" / "lost" for the Pi joining and leaving.)
 
-**Network not listed anywhere (Pi or phone) though `ap=1`:** the radio has gone
-quiet. At full power (19.5–20 dBm) this board stops being heard within seconds
-while still receiving and reporting the network up, so the firmware runs it at
-15 dBm (`txp=60`). `SCAN` shows what the remote can hear (if it hears other
-networks, its receiver is fine); `TXP <quarter dBm>` tries another power until
-the next restart (34 = 8.5 dBm, 68 = 17 dBm).
+**Transmit power:** at full power (19.5–20 dBm) this board's radio stops being
+heard within seconds, so the firmware runs it at 15 dBm (`txp=60`).
+`TXP <quarter dBm>` tries another power until the next restart (34 = 8.5 dBm,
+68 = 17 dBm).
 
 ## Using it
 
@@ -144,12 +139,12 @@ the next restart (34 = 8.5 dBm, 68 = 17 dBm).
 screen's rounded corners are approximate.)
 
 - **At power-on** the Kwiver logo shows for 6 seconds; tap to skip it. The
-  Wi-Fi and GPS start behind it, so linking isn't delayed, but there's no STOP
+  radio and GPS start behind it, so linking isn't delayed, but there's no STOP
   button until it's gone. To change it, replace `logo/kwiver-boot-240x280.png` (240×280)
   and run `python remote/logo/make_logo.py`, which rewrites `src/logo.h`.
 - **Top line, on Home only** (the other screens use the room): *Linked* (green) talks to the cart; *Finding
-  cart* means the Pi has joined the remote's Wi-Fi but hasn't answered yet;
-  *No cart* means the Pi hasn't joined (cart off, out of range); *Not paired*. Then the remote's battery. While the cart is
+  cart* means the cart's radio bridge hears the remote but the Pi hasn't answered yet;
+  *No cart* means the bridge doesn't (cart off, bridge unplugged, out of range); *Not paired*. Then the remote's battery. While the cart is
   driving itself it says *Cart on its way*.
 - **STOP** is on every screen and acts the moment you touch it. On Home the
   top line shows *STOP sent*, then *Cart stopped* once the cart
@@ -212,10 +207,9 @@ against the mock trolley and the cart screen.
 
 ## What's only checked on real hardware
 
-Checked on a real board with a BN-880 and the Pi, with the earlier firmware
-(the Pi ran the hotspot then): screen, touch, GPS fix, running on battery,
-pairing, the link and STOP reaching the cart. Not yet checked on hardware: the
-remote running the Wi-Fi with the Pi joining it, the LVGL screens and swipes
-(PC simulator only), STOP against a real trolley (none is connected, so the
-remote shows *No trolley*), the battery percentage against a real discharge,
-and range on the course.
+Checked on a real board with a BN-880 and the Pi, while the link was still
+Wi-Fi: screen, touch, GPS fix, running on battery, pairing, the link and STOP
+reaching the cart. **The ESP-NOW link: the remote's messages reach the radio
+bridge on the PC; not yet tried with the bridge on the Pi.** Also not yet checked: STOP against a real
+trolley (none is connected, so the remote shows *No trolley*), the battery
+percentage against a real discharge, and range on the course.

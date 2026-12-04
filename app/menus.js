@@ -456,7 +456,7 @@
     const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
     const R = remote || { state: "off" };
     const [rstate, rdot] = {
-      off: ["Not paired", "off"], nohotspot: ["Remote off or out of range", "weak"], waiting: ["Waiting for the remote", "weak"],
+      off: ["Not paired", "off"], nobridge: ["Radio bridge not connected", "bad"], waiting: ["Waiting for the remote", "weak"],
       linked: [R.mock ? "Mock (testing)" : "Connected", "ok"], lost: ["No contact", "bad"],
     }[R.state] || ["Unknown", "off"];
     const rf = R.fix;
@@ -464,9 +464,9 @@
     const rgap = rf && fresh ? `${Math.round(distYd(f, rf))} yd` : "–";
     const rseen = R.seen ? `${Math.max(0, Math.round(R.t - R.seen))} s ago` : "Never";
     const remoteCard = R.state === "off"
-      ? `${row("Link", rstate)}<p class="note">Set up the remote's Wi-Fi and pairing key with pi/hotspot.sh (see remote/README.md).</p>`
-      : R.state === "nohotspot"
-      ? `${row("Link", rstate)}<p class="note">The Pi joins the remote's Wi-Fi within about 20 s of it switching on.</p>`
+      ? `${row("Link", rstate)}<p class="note">Make the pairing key with pi/pair-remote.sh (see remote/README.md).</p>`
+      : R.state === "nobridge"
+      ? `${row("Link", rstate)}<p class="note">The remote talks to the cart through a small ESP32 wired to the Pi's pins 27/28; check its wires and power (see bridge/README.md).</p>`
       : `${row("Link", rstate)}${row("Last seen", rseen)}${row("Remote GPS", rgps)}${row("From cart", rgap)}${row("Battery", R.bat != null ? `${R.bat}%` : "–")}`;
     const T = A.trolley();
     const trolley = T ? `<div class="card"><div class="cardhead"><i class="sdot ${T.lost ? "bad" : "ok"}"></i>Trolley</div>

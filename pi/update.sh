@@ -45,6 +45,11 @@ rm -rf "$DEST.old"
 sync
 
 echo "== map server"
+# The remote's radio bridge is a USB serial (ttyACM) device. Its driver must be
+# loaded before the server starts, or the sandbox's DeviceAllow=char-ttyACM finds
+# no such device type and a bridge plugged in later stays blocked.
+echo cdc_acm > /etc/modules-load.d/golf-map.conf
+modprobe cdc_acm 2>/dev/null || true
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
 systemctl daemon-reload
 systemctl restart golf-map

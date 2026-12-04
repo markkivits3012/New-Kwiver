@@ -22,7 +22,7 @@ extern PiInfo pi;
 // main.cpp (or the PC renderer's stand-ins)
 uint32_t nowMs();
 bool paired();
-bool wifiUp();
+bool radioUp();                     // the cart's radio bridge acknowledges what we send
 bool linked();
 bool fixFresh();
 int fixSats();

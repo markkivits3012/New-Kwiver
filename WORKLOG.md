@@ -111,6 +111,13 @@ what's next). Details belong in the docs it links to; keep this short.
   route). **Not yet driven on the cart.** Bethpage Blue's unplanned legs
   (holes 2-3) still can't be drawn: the hole 2 target stop and hole 3 tee
   stop have no position (no free ground near them).
+- **Whole-hole route drawing** (Nov 24): "Draw whole hole" hides the
+  hole's planned routes and chains Draw through every leg (Skip / Cancel);
+  "Auto whole hole" puts them all back to planned. Fix: a saved hand route
+  whose stop has since moved (> 15 m) no longer makes every route save fail
+  with "start and end the route at its stops" (library Patterson's h03 did).
+  Tested on a copy of Patterson hole 5 (headless Chrome: draw 4 legs, save,
+  rebuild approved, Auto whole hole, save, planned again). Not on the cart.
 - Next: **delivering course files to carts** (the Carts page is a placeholder).
 
 ## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026
@@ -129,9 +136,60 @@ what's next). Details belong in the docs it links to; keep this short.
 - The Pi is reachable at home over Ethernet (`ssh fampi@192.168.6.65`, or
   `kwiver.local`); the hotspot only uses Wi-Fi, so both work at once.
 
-## Handheld remote (ESP32-S3), Nov 6–16 2026
+## GPS on the GPIO header, Nov 25 2026
+
+- The USB 3 ports' noise drowns the cart's GPS (Beitian BK-880), so it moves to
+  the GPIO header. The Elecrow screen covers pins 1-26; pins 27-40 have two
+  Pi 4 UARTs: **UART5 = GPS** (GPS TX -> pin 33 GPIO13, GPS RX -> pin 32
+  GPIO12, GND pin 34; 5 V from the enclosure's power module, grounds shared)
+  and **UART2 (pins 27/28, GPIO0/1) kept for the radio bridge** (needs
+  `force_eeprom_read=0`, its UART firmware and a server change; not done yet).
+- `pi/gpio-serial.sh`: `dtoverlay=uart5`, udev symlink `/dev/gps-uart` by the
+  UART's address (fe201a00.serial), gpsd DEVICES. `install.sh` prefers
+  `/dev/gps-uart` and never picks an Espressif board as the GPS.
+- Status: script run on the Pi; see below for whether the GPS gets a fix.
+- **Dec 4: the bridge board becomes an ESP32-S3-DevKitC-1 N16R8** (external
+  antenna). Firmware now writes every line to a GPIO UART for the Pi (S3:
+  GPIO17 TX / GPIO18 RX; C3: 21/20) as well as USB, and reads T lines from
+  either. Flashed on the S3 by its UART port (CH343): runs, MAC
+  30:30:F9:1F:C1:CC; remote not heard yet (it wasn't on). Wiring in
+  bridge/README.md.
+- **Dec 4: Pi side for the wired bridge written, not yet run on the Pi** (it was
+  off the network). `gpio-serial.sh` adds `dtoverlay=uart2`,
+  `force_eeprom_read=0` (pins 27/28 are the HAT EEPROM's) and
+  `/dev/golfmap-bridge` (fe201400.serial). `server/remote.py` tries
+  `/dev/golfmap-bridge` then USB Espressif; a UART is always there, so the
+  bridge counts as connected only while lines arrive (25 s quiet = "Radio
+  bridge not connected"). Service: `DeviceAllow=char-ttyAMA`. PC test with a
+  faked port passed; the simulator still links the mock remote.
+- **Next, at home:** wire the GPS (pins 32/33/34) and the S3 bridge (27/28/30),
+  update the Pi, `sudo bash tashua-golf-map/pi/gpio-serial.sh && sudo reboot`,
+  then check `/dev/gps-uart` and `/dev/golfmap-bridge` exist, `gpspipe -w`
+  shows a fix, and the remote shows Linked. If a link name is missing, check
+  `udevadm info /dev/ttyAMA*` for the UART addresses.
+
+## Handheld remote (ESP32-S3), Nov 6–23 2026
 
 ### Where it stands
+
+- **Nov 23: the link moves from Wi-Fi to ESP-NOW through a radio bridge.**
+  The Pi's Wi-Fi chip couldn't hold the remote either way round: as a client
+  its joins timed out (remote's LOG: "pi joined", "pi left" 4 s later, over and
+  over; Pi: ASSOC-REJECT status 16) and links that formed dropped every few
+  seconds; full transmit power didn't help, and the Pi's Wi-Fi ended up stuck
+  scanning. Now: an ESP32-C3/S3 on the Pi's USB ([bridge/](bridge/README.md))
+  talks ESP-NOW to the remote on channel 11 and passes whole signed messages
+  to the Pi as serial lines; `server/remote.py` reads it (stdlib termios,
+  `/dev/serial/by-id/*Espressif*`); the service sandbox allows ttyACM;
+  `pi/hotspot.sh` became `pi/pair-remote.sh` (key only, `PAIR <key>`; removes
+  the old Wi-Fi profile and timer). The Pi's serial reading was tested on the Pi
+  against a fake port. **Nov 25: flashed on the boards.** Bridge = ESP32-C3
+  SuperMini (MAC AC:27:6E:F4:E7:2C); the remote's signed hellos reach it over
+  ESP-NOW and come out on USB as `R` lines. Not yet tried: the bridge on the
+  Pi (the full link, *Linked*), range. Both boards stayed in the bootloader
+  after esptool's reset: tap RESET (BOOT not held) after flashing. The C3
+  also boot-looped with its factory firmware until flashed in download mode
+  (hold BOOT, tap RESET).
 
 - **Nov 20: new screen layout, flashed on the board** (c10314f). Score: header
   bar (green and flag, hole, par, "+4 thru 6 (28)"), a big score between
@@ -158,9 +216,9 @@ what's next). Details belong in the docs it links to; keep this short.
 
 ### Next
 
-1. Flash `main` to the remote, update the Pi from USB, then
-   `sudo bash tashua-golf-map/pi/hotspot.sh <stick>` (keeps name, password and
-   key, so no re-pair) and check *Linked*, STOP, Score and GPS screens.
+1. Flash `bridge/` to an ESP32-C3 or S3 and plug it into the Pi; flash `main`
+   to the remote; update the Pi, then `sudo bash tashua-golf-map/pi/pair-remote.sh`
+   (keeps the key, so no re-pair) and check *Linked*, STOP, Score and GPS screens.
 2. At the course: a range test (how far from the cart before it drops from
    *Linked*).
 3. Not yet tested: STOP against a real trolley, battery % against a real

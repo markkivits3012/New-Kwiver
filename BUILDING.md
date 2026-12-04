@@ -106,11 +106,17 @@ across to keep your accounts and courses.
   along the way the cart should go (a click on a cart path follows the path
   from the last point, if that's on one too), then click the end stop or
   **Finish**. **Undo** takes back a click; **Auto** goes back to the planned
-  route. **Save routes and rebuild** saves every hole's drawn routes as
+  route. To replace a whole hole, press **Draw whole hole**: the hole's
+  planned routes disappear and you draw each leg in turn, the next one
+  starting as soon as you finish one (**Skip** leaves a leg as it was;
+  **Cancel** stops, keeping the legs already finished). **Auto whole hole**
+  puts every leg of the hole back to the planned route; after saving, the
+  rebuild plans them again. **Save routes and rebuild** saves every hole's drawn routes as
   `"routes"` in `course.json` (`{"h03-tee-green": {"pts", "by", "at"}}`). A
   drawn route replaces the planned one and is **approved**, so the cart
   drives it. Its ends follow the stops: if a stop is moved more than 15 m
-  later, the route goes back to "proposed" and must be redrawn. A route may
+  later, the route goes back to "proposed" and must be redrawn (it doesn't
+  block saving other routes meanwhile). A route may
   not cross a keep-out area; ground the planner avoids (greens, tee boxes,
   water, trees...) is allowed but listed as a warning under the route. Set
   the stops first: a leg can only be drawn when both its stops exist.

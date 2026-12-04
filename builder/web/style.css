@@ -226,6 +226,7 @@ table.sc thead th:nth-last-child(-n+3) { background: var(--navy-3); }
 .stopdot { width: 24px; height: 24px; border-radius: 50%; background: var(--navy); color: #fff; font-style: normal;
            font-weight: 700; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .stopsave { margin-top: 8px; justify-content: flex-end; }
+.wholehole { margin: 2px 0 6px; }
 
 /* map edits: drawn cart paths */
 .sw.drawnpath { background: #6EC1EA; border-radius: 2px; height: 5px; width: 16px; vertical-align: 3px; }

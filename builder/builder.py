@@ -487,15 +487,18 @@ def save_routes(user, cid, routes):
         if not g:
             return False, f"unknown route {rid!r}"
         name = f"{g['from_label']} to {g['to_label']}"
+        prev = old.get(rid)
+        # a route saved before keeps its ends even if a stop has moved since: build_routes.py
+        # moves them onto the stops and flags it, so it mustn't block saving other routes
+        same = bool(prev) and prev.get("pts") == pts
         for p, key in ((pts[0], g["from"]), (pts[-1], g["to"])):
-            if key not in spots or k.length_m([p, spots[key]]) > HAND_END_M:
+            if key not in spots or (not same and k.length_m([p, spots[key]]) > HAND_END_M):
                 return False, f"{name}: start and end the route at its stops"
         for a, b in zip(pts, pts[1:]):
             if any(0 <= i < k.w and 0 <= j < k.h and k.code[j * k.w + i] == CODES["nogo"]
                    for i, j in k.cells_on(k.xy(a), k.xy(b))):
                 return False, f"{name} crosses a keep-out area"
-        prev = old.get(rid)
-        out[rid] = prev if prev and prev.get("pts") == pts else {"pts": pts, "by": user, "at": stamp()}
+        out[rid] = prev if same else {"pts": pts, "by": user, "at": stamp()}
     if busy(cid):
         return False, "this course is being updated; try again when it's done"
     with _lock:

@@ -419,7 +419,8 @@ const previewTab = (d) => {
   // planned route for its leg, approved, so the cart drives it
   const rSaved = Object.fromEntries(Object.entries(d.config.routes || {}).map(([id, r]) => [id, r.pts]));
   const rEdits = { ...rSaved };
-  let drawing = null;  // {id, leg, pts, marks: [point count after each click]}
+  // {id, leg, pts, marks: [point count after each click], chain: legs still to draw ("Draw whole hole")}
+  let drawing = null;
   const rDirty = () => Object.keys({ ...rSaved, ...rEdits }).some((id) => rEdits[id] !== rSaved[id]);
   leaveGuard = () => dirty() || rDirty() || !!drawing;
   const stopPos = (key) => edits[key] || d.stops[key];
@@ -434,7 +435,8 @@ const previewTab = (d) => {
   const syncRoutes = () => {
     const E = { ...rEdits };
     Object.keys(rSaved).forEach((id) => { if (!(id in rEdits)) E[id] = null; });  // back to planned: hide the old one
-    if (drawing) E[drawing.id] = null;
+    // while drawing, hide the planned (or old) line of this leg and of the hole's legs still to come
+    if (drawing) [drawing.leg, ...drawing.chain].forEach((g) => { E[g.id] = null; });
     m.routeEdits = E;
     m.selRoute = drawing ? drawing.id : null;
     m.draft = drawing ? drawing.pts : null;
@@ -512,9 +514,11 @@ const previewTab = (d) => {
     const legs = (d.legs || []).filter((g) => g.hole === no);
     if (!d.config.bbox || !legs.length) { box.innerHTML = ""; return; }
     const built = (id) => d.routes.find((r) => r.id === id);
+    const drawable = (g) => d.stops[g.from] && d.stops[g.to];
     const state = (g) => {
       const r = built(g.id), fl = r && r.flags.length ? ` · <span class="warn">${esc(r.flags.join("; "))}</span>` : "";
       if (drawing && drawing.id === g.id) return "Click along the way the cart should go (clicks on a path follow it), then click the end stop or <b>Finish</b>.";
+      if (drawing && drawing.chain.includes(g)) return "Drawn next";
       if (g.id in rEdits) return rEdits[g.id] === rSaved[g.id] ? `Drawn by hand${fl}` : "Drawn by hand (not saved)";
       if (g.id in rSaved) return "Back to planned (not saved)";
       if (!d.stops[g.from] || !d.stops[g.to]) return "No stop to draw from";
@@ -522,32 +526,45 @@ const previewTab = (d) => {
     };
     const row = (g) => {
       const on = drawing && drawing.id === g.id;
-      const can = d.stops[g.from] && d.stops[g.to] && !dirty() && !d.busy;
+      const can = drawable(g) && !dirty() && !d.busy;
       return `<div class="stoprow ${on ? "picking" : ""}">
         <div class="grow"><b>${legName(g)}</b><div class="small muted">${state(g)}</div></div>
         ${on ? `<button class="small quiet" data-undo ${drawing.marks.length > 1 ? "" : "disabled"}>Undo</button>
-          <button class="small primary" data-finish>Finish</button><button class="small quiet" data-cancel>Cancel</button>`
+          <button class="small primary" data-finish>Finish</button>
+          ${drawing.chain.length ? '<button class="small quiet" data-skip title="Leave this leg as it was and draw the next">Skip</button>' : ""}
+          <button class="small quiet" data-cancel title="Stop drawing this leg (legs already finished stay drawn, not saved)">Cancel</button>`
         : `<button class="small quiet" data-draw="${g.id}" ${can && !drawing ? "" : "disabled"}
             title="${dirty() ? "Save the stop changes first" : "Draw this route by hand"}">Draw</button>
           <button class="small quiet" data-plan="${g.id}" ${g.id in rEdits && !drawing ? "" : "disabled"} title="Go back to the planned route">Auto</button>`}
       </div>`;
     };
+    const canAll = !drawing && !dirty() && !d.busy && legs.some(drawable);
+    const anyHand = legs.some((g) => g.id in rEdits);
     box.innerHTML = `<h3>Cart routes</h3>
       <p class="small muted">A route drawn by hand replaces the planned one, and the cart drives it.</p>
+      <div class="row wholehole">
+        <button class="small" id="drawHole" ${canAll ? "" : "disabled"}
+          title="${dirty() ? "Save the stop changes first" : "Hide this hole's planned routes and draw them all, one leg after the other"}">Draw whole hole</button>
+        <button class="small quiet" id="autoHole" ${anyHand && !drawing ? "" : "disabled"}
+          title="Throw away this hole's hand-drawn routes: the planner works them out again on save">Auto whole hole</button>
+      </div>
       ${legs.map(row).join("")}
       ${rDirty() ? `<div class="row stopsave"><button id="routeRevert" class="quiet small">Revert</button>
         <button id="routeSave" class="primary small" ${d.busy || drawing ? "disabled" : ""}>Save routes and rebuild</button></div>
         <p class="small warn">Unsaved route changes (all holes).</p>` : ""}`;
     const redo = () => { routeBox(no); syncRoutes(); };
-    box.querySelectorAll("[data-draw]").forEach((b) => b.addEventListener("click", () => {
-      const g = legs.find((x) => x.id === b.dataset.draw);
+    const start = (list) => {
       picking = null;
-      drawing = { id: g.id, leg: g, pts: [d.stops[g.from]], marks: [1] };
+      startLeg(list[0], list.slice(1));
       stopBox(no);
       syncRoutes();
-    }));
+    };
+    box.querySelectorAll("[data-draw]").forEach((b) => b.addEventListener("click", () => start([legs.find((x) => x.id === b.dataset.draw)])));
+    $("drawHole").addEventListener("click", () => start(legs.filter(drawable)));
+    $("autoHole").addEventListener("click", () => { legs.forEach((g) => delete rEdits[g.id]); redo(); });
     box.querySelectorAll("[data-plan]").forEach((b) => b.addEventListener("click", () => { delete rEdits[b.dataset.plan]; redo(); }));
     const q = (sel) => box.querySelector(sel);
+    if (q("[data-skip]")) q("[data-skip]").addEventListener("click", () => { startLeg(drawing.chain[0], drawing.chain.slice(1)); redo(); });
     if (q("[data-undo]")) q("[data-undo]").addEventListener("click", () => {
       drawing.marks.pop();
       drawing.pts = drawing.pts.slice(0, drawing.marks[drawing.marks.length - 1]);
@@ -581,11 +598,15 @@ const previewTab = (d) => {
     drawing.pts = drawing.pts.concat(along ? along.slice(1) : [sp || p]);
     drawing.marks.push(drawing.pts.length);
   };
+  const startLeg = (g, chain) => { drawing = { id: g.id, leg: g, pts: [d.stops[g.from]], marks: [1], chain }; };
+  // a leg is done; "Draw whole hole" goes straight on to the next one, from the stop just reached
   const finishRoute = () => {
     const end = d.stops[drawing.leg.to], last = drawing.pts[drawing.pts.length - 1];
     const along = m.pathBetween(last, end);
     rEdits[drawing.id] = drawing.pts.concat(along ? along.slice(1, -1) : [], [end]);
+    const chain = drawing.chain;
     drawing = null;
+    if (chain.length) startLeg(chain[0], chain.slice(1));
     routeBox(holes[cur].no);
     syncRoutes();
   };

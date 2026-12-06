@@ -183,8 +183,32 @@ what's next). Details belong in the docs it links to; keep this short.
   another speed) and `install.sh` keeps it. gpsd: TPV and SKY every second,
   mode 1 (no fix, indoors), the map server sees the device. The S3 on the
   enclosure's new supply: Linked, every reply delivered.
-- **Next:** take it outside: a fix (`cgps -s`, the map's GPS dot), and whether
-  the GPS is clean now it's off USB; the remote's range on the course.
+- **Dec 6, OPEN: the touchscreen doesn't respond at all, and the Pi is
+  under-voltage.** Start here.
+  - Software is fine: `dtoverlay=ads7846,cs=1,penirq=25,...` still in
+    config.txt, driver loaded, "ADS7846 Touchscreen" is `/dev/input/event4`,
+    SPI active. The UART lines added on Dec 5 use other pins.
+  - The controller's pen-down line (GPIO25, header pin 22) is **stuck low**
+    (= pressed) from boot, also with the Pi's pull-up off; 0 pen interrupts
+    (`grep ads7846 /proc/interrupts`), no events. Reseating the screen on the
+    header changed nothing.
+  - `vcgencmd get_throttled` = **0x50005**: under-voltage and throttled right
+    now. The Pi is on the enclosure's power module, the one that boot-looped
+    the S3 that morning; the GPS was added to its load since.
+  - **Do first:** power the Pi from a known-good 5 V 3 A USB-C supply, screen
+    left as it is. Then `vcgencmd get_throttled` (want 0x0 after a reboot),
+    `pinctrl get 25` (want `hi` untouched, `lo` while pressing) and touch.
+    Works: the module or its leads to the Pi are the fault (thin or long
+    wires, weak connector, not enough current for Pi + screen + GPS).
+  - Still stuck with good power: look for something pressing on the panel
+    (bezel, a wire trapped behind it), a strand touching pin 22, or the new
+    connectors on pins 27-34 keeping the screen's header from seating; try
+    with those wires off. Last, the screen's touch controller itself.
+  - Not known: whether touch still worked after the Dec 5 changes and before
+    the Dec 6 wiring.
+- **Next, after that:** take it outside: a fix (`cgps -s`, the map's GPS dot),
+  and whether the GPS is clean now it's off USB; the remote's range on the
+  course.
 
 ## Handheld remote (ESP32-S3), Nov 6–23 2026
 
@@ -259,6 +283,9 @@ what's next). Details belong in the docs it links to; keep this short.
 - **gpsd has the device but no data, ever:** wrong speed. gpsd holds the port,
   so stop it (`systemctl stop gpsd.socket gpsd`) and `cat` the port at each
   speed after `stty -F /dev/gps-uart <speed> raw`; then `gpsd -s <speed>`.
+- **Anything odd on the Pi (dead touch, a board restarting): check power
+  first.** `vcgencmd get_throttled`: anything but 0x0 means the 5 V sagged
+  (bit 0: right now).
 - `rmmod brcmfmac` to reset the Pi's Wi-Fi chip left it without Wi-Fi until a
   reboot. Don't.
 - `pio device monitor` doesn't echo typing: use `--echo`; paste with a

@@ -86,4 +86,5 @@ for "forward", flip its `rev` in `src/main.cpp`. Speed ramps up and down
 
 - Speed feedback from the boards' hall pulse output (odometry).
 - The Pi sending commands over USB, and the remote's STOP stopping the wheels.
-- Power from the battery on the cart (needs a buck converter rated for 60 V in).
+- Power from the battery on the cart (needs a buck converter rated for 60 V in;
+  the plan is in [`../WIRING.md`](../WIRING.md), "Power").

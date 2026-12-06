@@ -73,6 +73,8 @@ EOF
   systemctl restart gpsd || true
 fi
 
+sync  # config.txt and the udev rules on disk before the reboot this asks for
+
 for d in /dev/gps-uart /dev/golfmap-bridge; do
   [ -e "$d" ] && echo "$d -> $(readlink -f "$d")"
 done

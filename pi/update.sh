@@ -51,6 +51,9 @@ echo "== map server"
 echo cdc_acm > /etc/modules-load.d/golf-map.conf
 modprobe cdc_acm 2>/dev/null || true
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
+# On disk now, like the app files: written but unsaved, a reboot right after left
+# it empty (Dec 5), which systemd reads as "masked" and the map never started.
+sync
 systemctl daemon-reload
 systemctl restart golf-map
 for i in $(seq 1 15); do

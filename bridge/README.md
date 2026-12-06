@@ -16,6 +16,8 @@ either:
   next to the GPS drowned the GPS, so the bridge is wired, not plugged in.
 - **USB**, for checks from a PC (plugging it into the Pi's USB also still works).
 
+Everything on the Pi's header in one picture: [`../WIRING.md`](../WIRING.md).
+
 ## Board
 
 **ESP32-S3-DevKitC-1** (the cart's board; an N16R8, or the -1U with an external

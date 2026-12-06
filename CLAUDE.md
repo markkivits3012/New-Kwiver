@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Rules and conventions for working on this repo. User-facing docs live in
-README.md (using the app) and BUILDING.md (adding courses, packaging, installing).
+README.md (using the app), BUILDING.md (adding courses, packaging, installing)
+and WIRING.md (what is wired to the Pi's header).
 
 ## What this is
 

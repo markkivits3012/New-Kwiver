@@ -5,6 +5,7 @@
 // a 36-hole card is about 430, so long ones are split. See ../PROTOCOL.md.
 #pragma once
 #include <esp_now.h>
+#include <esp_wifi.h>
 #include <string.h>
 
 namespace espl {
@@ -12,7 +13,17 @@ namespace espl {
 static const uint8_t MAGIC = 'G';
 static const int HDR = 4, PART = ESP_NOW_MAX_DATA_LEN - HDR, MAX_PARTS = 4, MAX_MSG = PART * MAX_PARTS;
 static const uint8_t BCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-static const int CHANNEL = 11;  // both ends: ESP-NOW needs the same channel, and there's no network to say which
+// Both ends: ESP-NOW needs the same channel, and there's no network to say which.
+// Not 11: a busy channel 11 (Dec 6) stopped every frame, even boards side by side.
+static const int CHANNEL = 1;
+
+// The channel the radio is really on (a scan for a saved network can move it off CHANNEL).
+inline int channel() {
+  uint8_t ch = 0;
+  wifi_second_chan_t s;
+  esp_wifi_get_channel(&ch, &s);
+  return ch;
+}
 
 inline bool addPeer(const uint8_t mac[6]) {
   if (esp_now_is_peer_exist(mac)) return true;

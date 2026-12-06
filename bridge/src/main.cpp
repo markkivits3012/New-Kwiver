@@ -92,7 +92,7 @@ void fromRadio() {
 
 void note() {
   out("# bridge %s ch=%d frames=%lu sent=%lu delivered=%lu\n", WiFi.macAddress().c_str(),
-      espl::CHANNEL, (unsigned long)frames, (unsigned long)sent, (unsigned long)delivered);
+      espl::channel(), (unsigned long)frames, (unsigned long)sent, (unsigned long)delivered);
 }
 
 void readLines(Port &p) {

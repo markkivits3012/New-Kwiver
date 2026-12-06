@@ -9,9 +9,10 @@ send it to the next tee and enter their score. Version 1, as built by
 
 - **ESP-NOW**, Espressif's direct radio link: no Wi-Fi network, no joining,
   no addresses to hand out. The remote talks to the **radio bridge**, a small
-  ESP32 on the Pi's USB (`bridge/`), and the bridge passes each message to
-  the Pi as a line on USB serial. Both stay on Wi-Fi channel **11**, at the
-  1 Mbit/s rate (it reaches farthest).
+  ESP32 wired to the Pi's UART2 (`bridge/`), and the bridge passes each
+  message to the Pi as a line on serial. Both stay on Wi-Fi channel **1**, at
+  the 1 Mbit/s rate (it reaches farthest). A busy channel stops every frame,
+  even with the boards side by side: channel 11 did (Dec 6).
 - Why not Wi-Fi: the Pi's own Wi-Fi chip couldn't hold a link with the remote
   either way round. As a hotspot its replies to the remote never went out; as
   a client its joins timed out (the remote's log: "pi joined", "pi left" 4 s

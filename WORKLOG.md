@@ -162,11 +162,29 @@ what's next). Details belong in the docs it links to; keep this short.
   bridge counts as connected only while lines arrive (25 s quiet = "Radio
   bridge not connected"). Service: `DeviceAllow=char-ttyAMA`. PC test with a
   faked port passed; the simulator still links the mock remote.
-- **Next, at home:** wire the GPS (pins 32/33/34) and the S3 bridge (27/28/30),
-  update the Pi, `sudo bash tashua-golf-map/pi/gpio-serial.sh && sudo reboot`,
-  then check `/dev/gps-uart` and `/dev/golfmap-bridge` exist, `gpspipe -w`
-  shows a fix, and the remote shows Linked. If a link name is missing, check
-  `udevadm info /dev/ttyAMA*` for the UART addresses.
+- **Dec 5-6: on the Pi.** `gpio-serial.sh` run: `/dev/golfmap-bridge` ->
+  ttyAMA2, `/dev/gps-uart` -> ttyAMA5. A reboot right after the Dec 5 update
+  left `golf-map.service` empty (masked): `update.sh` and `gpio-serial.sh` now
+  `sync` first (41c1d27, from the home PC). Updated over SSH on Dec 6.
+- **Dec 6: the wired bridge works, and the remote is Linked** (S3 bridge on
+  UART2, remote's heartbeats reach the map server). On the way:
+  - The S3 boot-looped on the power module's 5 V (red LED on, green LED
+    flickering fast, nothing on its UART): a weak supply. Fixed with another
+    supply; its ground must also join the Pi's, or no data gets through.
+  - **No ESP-NOW frame got through between any two boards on channel 11, even
+    side by side** (remote, C3, S3; `T <mac> test` from a bridge: sent, never
+    delivered). Same firmware worked on Nov 25. Channel 1: at once. So
+    `espl::CHANNEL` is now 1, and the remote's `STATUS` and the bridge's note
+    print the radio's real channel. If the cart goes silent on the course,
+    try another channel (flash both).
+- **Dec 6: the GPS on UART5 reaches gpsd.** The BK-880 talks at **115200**, and
+  gpsd sat at 9600 hearing nothing (it doesn't find the speed on this UART):
+  `gpio-serial.sh` now sets `GPSD_OPTIONS="-n -s 115200"` (`GPS_BAUD=` for
+  another speed) and `install.sh` keeps it. gpsd: TPV and SKY every second,
+  mode 1 (no fix, indoors), the map server sees the device. The S3 on the
+  enclosure's new supply: Linked, every reply delivered.
+- **Next:** take it outside: a fix (`cgps -s`, the map's GPS dot), and whether
+  the GPS is clean now it's off USB; the remote's range on the course.
 
 ## Handheld remote (ESP32-S3), Nov 6–23 2026
 
@@ -234,6 +252,13 @@ what's next). Details belong in the docs it links to; keep this short.
   Wi-Fi). Use the Pi's keyboard or Ethernet; `sudo bash pi/hotspot.sh off`
   undoes it. Alt+F4 leaves the kiosk; `setsid /opt/tashua-golf-map/kiosk.sh
   >/dev/null 2>&1 &` brings the map back without a reboot.
+- **Two ESP-NOW boards side by side that hear nothing, same channel:** the
+  channel is swamped (channel 11, Dec 6). Change `espl::CHANNEL`, flash both.
+- **An ESP32 with its red LED on but silent, green LED flickering:** it's
+  restarting over and over on a weak 5 V. Try USB power to prove it.
+- **gpsd has the device but no data, ever:** wrong speed. gpsd holds the port,
+  so stop it (`systemctl stop gpsd.socket gpsd`) and `cat` the port at each
+  speed after `stty -F /dev/gps-uart <speed> raw`; then `gpsd -s <speed>`.
 - `rmmod brcmfmac` to reset the Pi's Wi-Fi chip left it without Wi-Fi until a
   reboot. Don't.
 - `pio device monitor` doesn't echo typing: use `--echo`; paste with a

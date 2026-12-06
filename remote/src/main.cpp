@@ -406,7 +406,7 @@ void serialCommand() {
       char b[13] = "none";
       if (haveBridge) snprintf(b, sizeof b, "%02x%02x%02x%02x%02x%02x", bridge[0], bridge[1], bridge[2], bridge[3], bridge[4], bridge[5]);
       Serial.printf("paired=%d me=%s ch=%d txp=%d bridge=%s radio=%d linked=%d trolley=%s hole=%d gps_baud=%lu fix=%d sats=%d bat=%d%% up=%lus reset=%d\n",
-                    isPaired, WiFi.macAddress().c_str(), espl::CHANNEL, (int)WiFi.getTxPower(), b, radioUp(), linked(), pi.trolley, pi.hole,
+                    isPaired, WiFi.macAddress().c_str(), espl::channel(), (int)WiFi.getTxPower(), b, radioUp(), linked(), pi.trolley, pi.hole,
                     (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct(),
                     (unsigned long)(millis() / 1000), (int)esp_reset_reason());
     } else if (line == "LOG") {

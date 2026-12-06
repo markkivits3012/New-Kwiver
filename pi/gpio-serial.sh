@@ -14,12 +14,17 @@
 #   sudo bash pi/gpio-serial.sh
 #   sudo reboot
 #
+# The cart's GPS (Beitian BK-880) talks at 115200 baud, and gpsd doesn't find
+# that speed on this UART by itself (it sits at 9600, hearing nothing), so gpsd
+# is told. For a GPS at another speed: sudo GPS_BAUD=9600 bash pi/gpio-serial.sh
+#
 # Safe to re-run; prints what it changed.
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
 
 CFG=/boot/firmware/config.txt
 RULE=/etc/udev/rules.d/99-golf-map-serial.rules
+GPS_BAUD=${GPS_BAUD:-115200}
 REBOOT=0
 
 # add_cfg <line> <comment>: append under [all] unless the line is already there
@@ -58,19 +63,24 @@ else
   echo "   written"
 fi
 
-echo "== gpsd -> /dev/gps-uart"
-if grep -q '^DEVICES="/dev/gps-uart"' /etc/default/gpsd 2>/dev/null; then
+echo "== gpsd -> /dev/gps-uart at $GPS_BAUD baud"
+OPTS="-n -s $GPS_BAUD"
+if grep -q '^DEVICES="/dev/gps-uart"' /etc/default/gpsd 2>/dev/null &&
+   grep -qx "GPSD_OPTIONS=\"$OPTS\"" /etc/default/gpsd; then
   echo "   already"
 else
   OLD=$(sed -n 's/^DEVICES="\(.*\)"/\1/p' /etc/default/gpsd 2>/dev/null || true)
+  OLDOPTS=$(sed -n 's/^GPSD_OPTIONS="\(.*\)"/\1/p' /etc/default/gpsd 2>/dev/null || true)
   cat > /etc/default/gpsd <<EOF
-# Written by tashua-golf-map pi/gpio-serial.sh (was: ${OLD:-none})
+# Written by tashua-golf-map pi/gpio-serial.sh
 DEVICES="/dev/gps-uart"
-GPSD_OPTIONS="-n"
+GPSD_OPTIONS="$OPTS"
 USBAUTO="true"
 EOF
-  echo "   was: ${OLD:-none}"
-  systemctl restart gpsd || true
+  echo "   was: ${OLD:-none} (${OLDOPTS:-no options})"
+  # both: the socket alone would start gpsd again with its old options
+  systemctl stop gpsd.socket gpsd || true
+  systemctl start gpsd.socket gpsd || true
 fi
 
 sync  # config.txt and the udev rules on disk before the reboot this asks for

@@ -114,8 +114,10 @@ acknowledges what the remote sends), `txp=` (transmit power in quarter dBm),
 and `up=` (seconds since the remote started) with `reset=` (why it last
 restarted). The bridge prints a `# bridge ...` line every 10 s with the frames
 it has heard; if that count doesn't grow with the remote on, the two can't hear
-each other (both must be on channel 11: `espl::CHANNEL` in
-`include/espnow_link.h`).
+each other. Both lines' `ch=` is the channel the radio is really on; both must
+show the same one (`espl::CHANNEL` in `include/espnow_link.h`, 1). If they do and
+still hear nothing side by side, the channel is swamped where you are: channel
+11 was (Dec 6). Change `CHANNEL` and flash both.
 
 **Link drops now and then:** `LOG` on the serial monitor lists the remote's
 last 64 link events, kept through restarts and power loss: each start (with

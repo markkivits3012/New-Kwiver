@@ -57,11 +57,16 @@ plugging in, and may then sit silent in its bootloader after flashing: tap RESET
 (BOOT not held). The monitor shows a line every 10 seconds:
 
 ```
-# bridge 30:30:F9:xx:xx:xx ch=11 frames=120 sent=118 delivered=118
+# bridge 30:30:F9:xx:xx:xx ch=1 frames=120 sent=118 delivered=118
 ```
 
 `frames` counts radio frames heard from the remote, `sent` / `delivered` the
-replies sent and acknowledged by it. Type `?` for the line straight away.
+replies sent and acknowledged by it, `ch` the channel the radio is really on
+(the remote's `STATUS` must show the same). Type `?` for the line straight away.
+
+To test the radio from the Pi or a PC, `T <remote's MAC, 12 hex> test` sends it a
+frame: the remote discards it, but its radio acknowledges it, so `delivered`
+grows if the two can hear each other.
 
 ## On the cart
 
@@ -85,4 +90,7 @@ not connected), then *Waiting for the remote*, then *Connected*.
   its UART port. Not yet heard the remote; the GPIO UART not yet checked.
 - Pi side written (Dec 4): `pi/gpio-serial.sh` (UART2, `force_eeprom_read=0`,
   `/dev/golfmap-bridge`), the server reading it, the service allowing `ttyAMA`.
-  Tested on the PC with a faked port only; **not yet run on the Pi.**
+  Run on the Pi Dec 5.
+- Dec 6: the full link works on the Pi (S3 wired to UART2, remote *Linked*),
+  after moving to channel 1 (nothing got through on 11). The S3 needs a steady
+  5 V: on a weak supply it restarts over and over.

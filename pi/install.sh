@@ -36,10 +36,12 @@ done
 if [ -z "$GPS_DEV" ] && [ -f /etc/default/gpsd ]; then
   GPS_DEV=$(sed -n 's/^DEVICES="\(.*\)"/\1/p' /etc/default/gpsd)
 fi
+# Keep the options too: pi/gpio-serial.sh sets the GPS's speed there.
+GPS_OPTS=$(sed -n 's/^GPSD_OPTIONS="\(.*\)"/\1/p' /etc/default/gpsd 2>/dev/null || true)
 cat > /etc/default/gpsd <<EOF
 # Written by tashua-golf-map pi/install.sh
 DEVICES="$GPS_DEV"
-GPSD_OPTIONS="-n"
+GPSD_OPTIONS="${GPS_OPTS:--n}"
 USBAUTO="true"
 EOF
 systemctl enable --now gpsd.socket

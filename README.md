@@ -215,7 +215,7 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `builder/`, `tools/import_course.py`, `tools/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
 | `app/touchtest.html`, `pi/set-touch.sh` | Touch calibration page and the script that applies it |
 | `pi/set-course.sh` | Picks the course the Pi shows |
-| `pi/gpio-serial.sh` | GPS and radio bridge on the GPIO header instead of USB (the USB 3 ports' noise drowns the GPS): GPS on UART5 (pins 32/33/34, `/dev/gps-uart` for gpsd), bridge on UART2 (pins 27/28/30, `/dev/golfmap-bridge`) |
+| `pi/gpio-serial.sh` | GPS and radio bridge on the GPIO header instead of USB (the USB 3 ports' noise drowns the GPS): GPS on UART5 (pins 32/33/34, `/dev/gps-uart` for gpsd, at 115200 baud; another speed: `sudo GPS_BAUD=9600 bash pi/gpio-serial.sh`), bridge on UART2 (pins 27/28/30, `/dev/golfmap-bridge`) |
 | `tools/make_test_course.py` | Builds a made-up test course from `courses/<id>/course-def.json` |
 | `app/menus.js`, `server/store.py` | Menu, Score and Settings screens; saved course, handicap, tees and rounds (`/var/lib/golf-map/` on the Pi) |
 | `pi/update.sh`, `tools/make_update.py` | Update the Pi from a USB stick, no internet needed |

@@ -35,6 +35,26 @@ most and 3V3 stays on when the remote runs on battery.) The firmware finds the G
 and 115200 until it sees good NMEA. Current M10 units ship at 38400, older ones
 at 9600. Put the GPS where it sees the sky, not under the screen or a hand.
 
+## Wiring the joystick
+
+A two-axis thumb joystick with a click switch (KY-023 type; SainSmart's is the
+same) goes to the extension port's spare pins. Nothing drives the cart from it
+yet: so far it is only wired and checked.
+
+| Joystick | Board |
+|---|---|
+| GND | GND |
+| +5V | **3V3** (never 5V: the board's pins take 3.3 V at most) |
+| VRx | GPIO2 |
+| VRy | GPIO3 |
+| SW | GPIO17 |
+
+The axes must be on GPIO2 and GPIO3: only GPIO1-10 can read a voltage while
+Wi-Fi is on. GPIO18 is still free. To check the wiring, `JOY` on the serial
+monitor prints one reading and `JOY 20` four a second for 20 s: about 1650 mV
+on each axis at rest, 0 to about 3160 mV end to end, and `sw=PRESSED` on a
+click. As mounted, forward takes X to 0 and left takes Y to its top.
+
 ## Building and flashing (PC)
 
 1. Install PlatformIO once (a Python tool; it downloads the ESP32 compiler on

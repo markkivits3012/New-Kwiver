@@ -29,3 +29,13 @@
 //   BK-880 TX -> GPIO44 (RX), BK-880 RX -> GPIO43 (TX), VCC -> 3V3, GND -> GND
 #define GPS_RX 44
 #define GPS_TX 43
+
+// Thumb joystick (KY-023 type) on the extension port, powered from 3V3, never 5V.
+// The axes need ADC1 pins (GPIO1-10): ADC2 (GPIO17, 18) can't be read with Wi-Fi on.
+//   VRx -> GPIO2, VRy -> GPIO3, SW -> GPIO17 (closes to GND; internal pull-up), +5V pin -> 3V3
+// As mounted (checked Dec 8 2026 with JOY): rest about 1620 / 1680 mV; forward takes
+// X to 0 and back to its top; left takes Y to its top and right to 0. The reading
+// tops out at about 3160 mV, a little before the stick's end stop.
+#define JOY_X 2
+#define JOY_Y 3
+#define JOY_SW 17

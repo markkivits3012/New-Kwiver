@@ -6,7 +6,8 @@
 //
 // USB serial commands (115200): PAIR <ssid> <password> <32-hex key>, UNPAIR, STATUS;
 // for Wi-Fi trouble, SCAN (what the radio hears) and TXP <quarter dBm> (until restart);
-// LOG (link events kept across restarts, with the battery voltage) and LOG CLEAR.
+// LOG (link events kept across restarts, with the battery voltage) and LOG CLEAR;
+// JOY [seconds] (the joystick's raw readings, to check its wiring; not used to drive yet).
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
@@ -369,6 +370,24 @@ void keepAp() {
   startAp();
 }
 
+// Wiring check only: nothing reads the joystick to drive the cart yet.
+uint32_t joyUntil = 0;
+
+void joyPrint() {
+  uint32_t x = 0, y = 0;
+  for (int i = 0; i < 8; i++) x += analogReadMilliVolts(JOY_X), y += analogReadMilliVolts(JOY_Y);
+  Serial.printf("JOY x=%lu mV  y=%lu mV  sw=%s\n", (unsigned long)(x / 8), (unsigned long)(y / 8),
+                digitalRead(JOY_SW) ? "up" : "PRESSED");
+}
+
+void joyWatch() {
+  static uint32_t last = 0;
+  if (!joyUntil || millis() - last < 250) return;
+  last = millis();
+  joyPrint();
+  if (millis() > joyUntil) joyUntil = 0;
+}
+
 void serialCommand() {
   static String line;
   while (Serial.available()) {
@@ -417,6 +436,10 @@ void serialCommand() {
                     isPaired, ssid.c_str(), AP_CHANNEL, apRunning(), (unsigned long)apRestarts, (int)WiFi.getTxPower(), wifiUp(), linked(), pi.trolley, pi.hole,
                     (unsigned long)GPS_BAUDS[baudIdx], fixFresh(), fixSats(), batteryPct(),
                     (unsigned long)(millis() / 1000), (int)esp_reset_reason());
+    } else if (line == "JOY" || line.startsWith("JOY ")) {  // JOY: once; JOY 20: four a second for 20 s
+      int secs = constrain(line.substring(3).toInt(), 0, 120);
+      if (secs) joyUntil = millis() + secs * 1000UL;
+      else joyPrint();
     } else if (line == "LOG") {
       logPrint();
     } else if (line == "LOG CLEAR") {
@@ -425,7 +448,7 @@ void serialCommand() {
       logSave();
       Serial.println("OK log cleared");
     } else if (line.length()) {
-      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN, TXP <quarter dBm>, LOG, LOG CLEAR");
+      Serial.println("ERR commands: PAIR <ssid> <password> <key>, UNPAIR, STATUS, SCAN, TXP <quarter dBm>, LOG, LOG CLEAR, JOY [seconds]");
     }
     line = "";
   }
@@ -533,6 +556,7 @@ void setup() {
   pinMode(SYS_EN, OUTPUT);
   digitalWrite(SYS_EN, HIGH);  // keep running on battery once the PWR key is let go
   pinMode(PWR_KEY, INPUT_PULLUP);
+  pinMode(JOY_SW, INPUT_PULLUP);
   Serial.begin(115200);
   GPS.begin(GPS_BAUDS[0], SERIAL_8N1, GPS_RX, GPS_TX);
   baudSince = millis();
@@ -568,6 +592,7 @@ void loop() {
   keepAp();
   network();
   logWatch();
+  joyWatch();
   powerKey();
   if (logoUntil && !logoDone()) {
     delay(2);

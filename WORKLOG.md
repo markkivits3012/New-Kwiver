@@ -206,6 +206,13 @@ what's next). Details belong in the docs it links to; keep this short.
     with those wires off. Last, the screen's touch controller itself.
   - Not known: whether touch still worked after the Dec 5 changes and before
     the Dec 6 wiring.
+- **Dec 9: Linked again.** Pi power now `0x0` (touch not rechecked). Two
+  faults: the bridge sent nothing on UART2 until its wires were reseated (the
+  Pi rebooted then and came back at 192.168.1.250; use `kwiver.local`), and
+  the remote was running the **old Wi-Fi firmware** (`STATUS`: `ssid=… ch=11
+  ap=1`), so it never spoke ESP-NOW. Reflashed `remote/` from main over USB
+  (COM16); pairing kept, `bridge=3030f91fc1cc linked=1`. Before flashing the
+  remote from any PC, pull first.
 - **Next, after that:** take it outside: a fix (`cgps -s`, the map's GPS dot),
   and whether the GPS is clean now it's off USB; the remote's range on the
   course.

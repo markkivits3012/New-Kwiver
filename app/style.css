@@ -211,6 +211,17 @@ svg { display: block; }
 
 /* past rounds */
 .histlist { flex: 0 0 290px; }
+.histlist .list { gap: 6px; }
+/* six rounds a page: one-line-and-a-bit cards, the bin a 44 px target on the right */
+.histitem { flex-direction: row; align-items: center; gap: 4px; min-height: 48px; padding: 2px 2px 2px 14px; }
+.histtext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.histitem .itemname { font-size: 16px; }
+.histitem .itemscore { font-size: 19px; }
+.histitem .itemsub { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.itemdel { flex: 0 0 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); }
+.itemdel:active { background: rgba(255, 95, 87, .25); color: #ff8a80; }
+.itemdel svg { width: 22px; height: 22px; }
 .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .itemscore { font-size: 22px; color: var(--accent); }
 .pageno { flex: 0 0 auto; align-self: center; font-size: 13px; color: var(--muted); }

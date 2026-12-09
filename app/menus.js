@@ -15,7 +15,7 @@
   const DETECT_EVERY_MS = 20000;
   const SAVE_DELAY_MS = 400;   // score taps are saved after this pause
   const SCORE_IDLE_MS = 15000; // Score / Past rounds untouched this long: back to the map
-  const HIST_PAGE = 4;         // past rounds listed per page
+  const HIST_PAGE = 6;         // past rounds listed per page
   const COURSE_PAGE = 4;       // courses listed per page on the Menu
   const FIND_LEN = 20;
   const CLUBS = ["Driver", "3 wood", "5 wood", "7 wood", "2 hybrid", "3 hybrid", "4 hybrid", "5 hybrid",
@@ -403,6 +403,7 @@
     const toPar = played.every(i => pars[i]) ? played.reduce((t, i) => t + r.scores[i] - pars[i], 0) : null;
     return { played: played.length, gross, toPar };
   }
+  const BIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`;
   const fmtDate = iso => {
     const d = new Date(iso);
     return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -413,9 +414,11 @@
     const pages = Math.ceil(history.length / HIST_PAGE);
     const items = history.slice(histPage * HIST_PAGE, (histPage + 1) * HIST_PAGE).map((r, k) => {
       const i = histPage * HIST_PAGE + k, t = roundSum(r), n = r.scores.length;
-      return `<button class="item${i === histSel ? " on" : ""}" data-act="hist" data-arg="${i}">
-        <span class="itemname"><span class="grow">${esc(roundName(r))}</span><span class="itemscore">${t.gross}</span></span>
-        <span class="itemsub">${fmtDate(r.started)} · ${t.played === n ? `${n} holes` : `${t.played} of ${n}`}${t.toPar != null ? ` · ${fmtPar(t.toPar)}` : ""}</span></button>`;
+      // the bin is its own target inside the card (onRelease takes the innermost data-act)
+      return `<button class="item histitem${i === histSel ? " on" : ""}" data-act="hist" data-arg="${i}">
+        <span class="histtext"><span class="itemname"><span class="grow">${esc(roundName(r))}</span><span class="itemscore">${t.gross}</span></span>
+        <span class="itemsub">${fmtDate(r.started)} · ${t.played === n ? `${n} holes` : `${t.played} of ${n}`}${t.toPar != null ? ` · ${fmtPar(t.toPar)}` : ""}</span></span>
+        <span class="itemdel" data-act="histdel" data-arg="${i}" aria-label="Delete round">${BIN}</span></button>`;
     }).join("");
     const r = history[histSel], t = roundSum(r), pars = roundPars(r);
     const nos = r.course === current ? A.holes.map(h => h.no) : [];
@@ -662,6 +665,22 @@
       case "history": return show("history");
       case "hist": histSel = +arg; return draw();
       case "histpage": histPage = +arg; histSel = histPage * HIST_PAGE; return draw();
+      case "histdel": {
+        const r = history[+arg], t = roundSum(r);
+        return modal(`<h2>Delete this round?</h2><p>${esc(roundName(r))}, ${fmtDate(r.started)}${t.played ? `, ${t.gross} gross` : ""}. It's removed from Past rounds. This can't be undone.</p>
+          <div class="mrow"><button class="tbtn" data-act="close">Cancel</button>
+          <button class="tbtn danger" data-act="histdel-yes" data-arg="${arg}">Delete round</button></div>`, true);
+      }
+      case "histdel-yes": {
+        const r = history[+arg];
+        closeModal();
+        return api("/api/rounds/delete", { started: r.started, finished: r.finished }).then(h => {
+          history = h;
+          histSel = Math.max(0, Math.min(+arg, h.length - 1));
+          histPage = Math.floor(histSel / HIST_PAGE);
+          draw();
+        }, e => toast(`Round not deleted: ${e}`));
+      }
       case "club": return clubPad(arg);
       case "custom": nameBuf = ""; nameShift = false; kbdFor = "club"; return nameKeyboard();
       case "find": nameBuf = courseFind; kbdFor = "find"; return nameKeyboard();

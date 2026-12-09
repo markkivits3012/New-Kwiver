@@ -45,6 +45,8 @@ Course, player and scorecard API (saved under --log-dir; see store.py):
     POST /api/round              {"course", "name", "tee", "hcp", "scores": [...], "par": [...]}
     POST /api/round/finish       {"save": true} keeps it in rounds.jsonl
     GET  /api/rounds             finished rounds, newest first
+    POST /api/rounds/delete      {"started", "finished"}: delete that finished round;
+                                 replies with the rounds left
     GET  /api/bag                {"clubs": {club: carry yards}}
     POST /api/bag                replace it
 Route review API (only with --review, on a PC):
@@ -309,7 +311,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not ((route in ("/api/trolley/cmd", "/api/trolley/heartbeat") and gate)
                 or (route in ("/api/routes/review", "/api/routes/export") and lib)
                 or route in ("/api/course", "/api/courses/hidden", "/api/player", "/api/round",
-                             "/api/round/finish", "/api/bag", "/api/screen")):
+                             "/api/round/finish", "/api/rounds/delete", "/api/bag", "/api/screen")):
             return self.send_error(404)
         # Custom header + JSON type: a cross-site form or fetch can't send these
         # without a CORS preflight, which this server never approves.
@@ -339,6 +341,8 @@ class Handler(SimpleHTTPRequestHandler):
             ok, msg = store.save_round(body)
         elif route == "/api/round/finish":
             ok, msg = store.finish_round(body.get("save", True) is not False)
+        elif route == "/api/rounds/delete":
+            ok, msg = store.delete_round(body)
         elif route == "/api/bag":
             ok, msg = store.save_bag(body)
         elif route == "/api/screen":

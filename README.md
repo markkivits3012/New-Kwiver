@@ -88,8 +88,9 @@ app falls back to drawn shapes.
   Scores are saved on the Pi as you go, so a power cut doesn't lose them.
   Scores can also be entered on the handheld remote's Score screen; they land
   here within a second or two ([remote/README.md](remote/README.md)).
-  **Past rounds** lists finished rounds, newest first, from every course; tap
-  one to see its card. They're kept in `/var/lib/golf-map/rounds.jsonl` on the Pi.
+  **Past rounds** lists finished rounds, newest first, from every course, six to
+  a page; tap one to see its card. The bin on a round deletes it (after a
+  confirm; it can't be undone). They're kept in `/var/lib/golf-map/rounds.jsonl` on the Pi.
 - **Settings:** GPS details (fix, satellites, accuracy, position), the handheld
   remote (link, last seen, its GPS fix, distance from the cart, battery; see
   [remote/README.md](remote/README.md)) and the trolley link. **Touch calibration** is here too.

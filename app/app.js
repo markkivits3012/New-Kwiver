@@ -458,6 +458,17 @@
 
   const yd = m => Math.round(m * YD);
 
+  // The next shot: the nearest aim target still ahead (nearer the pin than we are,
+  // and not one we're standing on), else the pin. A dogleg's 237 yd aim point, not
+  // the 310 yd hole, picks the tee club.
+  function nextShot() {
+    const o = origin(), h = holes[idx], toPin = dist(o, h.pin);
+    const ahead = h.targets.filter(t => dist(t, h.pin) < toPin - 10 && dist(o, t) > 25);
+    if (!ahead.length) return { yds: yd(toPin), aim: false };
+    const t = ahead.reduce((a, b) => (dist(o, b) < dist(o, a) ? b : a));
+    return { yds: yd(dist(o, t)), aim: true };
+  }
+
   // ---- drawing -----------------------------------------------------------------
   function path(pts, close) {
     ctx.beginPath();
@@ -923,6 +934,7 @@
     gpsHole,
     atTee: i => !!(fix && Date.now() - fix.t < STALE_MS && nearTee(holes[i], fix.p, 2)),
     toPin: () => yd(dist(origin(), holes[idx].pin)), // the big Center number
+    nextShot,                                          // what the club suggestion plays to
     setHole,
     fix: () => fix,
     rx: () => rx,

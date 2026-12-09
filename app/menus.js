@@ -559,9 +559,9 @@
     return list.find(([, c]) => c >= yds - CLUB_SLACK_YD) || list[list.length - 1];
   }
   function suggestClub() {
-    const c = clubFor(A.toPin()), el = $("club");
+    const s = A.nextShot(), c = clubFor(s.yds), el = $("club");
     el.hidden = !c;
-    if (c) el.innerHTML = `${esc(c[0])} <span>· ${c[1]}</span>`;
+    if (c) el.innerHTML = `${esc(c[0])} <span>· ${s.aim ? `aim ${s.yds}` : c[1]}</span>`;
   }
 
   // ---- keypad: handicap index, or a club's carry yards -------------------------------------

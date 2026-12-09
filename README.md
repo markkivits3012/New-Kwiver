@@ -53,8 +53,9 @@ app falls back to drawn shapes.
 - **Right panel:** hole number, par and yardage, plus yards to the back, center
   and front of the green from the cart. With no GPS fix it measures from the tee.
   With clubs in **My Bag**, a club is suggested under the Center number: the
-  shortest club whose carry reaches the pin (within 3 yd), else the longest.
-  None is shown inside 20 yd.
+  shortest club whose carry reaches the next shot's target (within 3 yd), else
+  the longest. The target is the nearest aim point still ahead of you (shown as
+  "3 wood · aim 230"), else the pin. None is shown inside 20 yd.
 - **Tap the map:** yards from the cart to that spot and from the spot to the pin.
   Tap the marker again to clear it.
 - **Aim targets** (white rings) show yards from the cart.

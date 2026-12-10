@@ -4,6 +4,22 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Now (Dec 10 2026, end of day)
+
+- `main` = GitHub `main` at ceb64e2; the `course-delivery` branch is merged
+  and deleted. Only untracked: `courses/tashua-knolls/` (not part of this work).
+- **Pi:** runs 89fc3c4 (course updates + Wi-Fi). Hotspot join works there.
+  It doesn't have ceb64e2 yet (only `pi/set-update-server.sh` matters for
+  it); send a new package once the admin site is hosted.
+- **Admin site hosting:** code and guide done ([HOSTING.md](HOSTING.md)),
+  never run on a real server. Waiting on the user: rent a VPS (Ubuntu 24.04 /
+  Debian 12, 2 GB), point the subdomain at it.
+- **Next, in order:** set up the VPS (`deploy/setup-admin.sh`), move the
+  library up, add an account; package to the Pi and
+  `set-update-server.sh https://<subdomain>`; pair the cart and download a
+  course over the hotspot. Also: a wrong Wi-Fi password once on the Pi.
+- **Later:** the Kwiver website's request API (owners ask for courses).
+
 ## Course delivery over Wi-Fi (merged into `main`), Dec 10 2026
 
 ### Where it stands
@@ -80,7 +96,7 @@ what's next). Details belong in the docs it links to; keep this short.
 - Known: after an admin unpairs a cart, the cart says "Paired" until its next
   check fails with "Pair it first".
 
-### Hosting the admin site (Dec 10, uncommitted)
+### Hosting the admin site (Dec 10, ceb64e2, pushed)
 
 - Decided: a Linux VPS (provider not picked yet), a subdomain the user owns,
   courses built on the server (one library). Guide: [HOSTING.md](HOSTING.md).

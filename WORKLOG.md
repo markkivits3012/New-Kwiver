@@ -36,9 +36,18 @@ what's next). Details belong in the docs it links to; keep this short.
   internet and DNS with `RestrictAddressFamilies=AF_INET AF_INET6`, SD card
   speed and space, a real power cut mid-install), HTTPS, a big course over a
   phone hotspot.
-- **Next:** admin site Carts page + Publish button (API exists); Wi-Fi from
-  the touch screen through a root helper (DELIVERY.md section 5; the service
-  can't run nmcli); hosting the admin site; the Kwiver website's request API.
+- **Admin site Carts page** (Dec 10, later): paired carts with each course's
+  state on the cart, pairing codes (make one: owner + courses), edit a cart's
+  courses, unpair, Publish / Publish again per course (flagged when edited
+  since); a Publish panel on each course's Manage tab. Fix: the cart now
+  reports what it has again after installing, or the site kept showing
+  "update waiting". Tested in the browser against the scratch work dir with
+  the test cart checking in; the e2e script still passes.
+- Known: after an admin unpairs a cart, the cart still says "Paired" until
+  its next check fails with "Pair it first".
+- **Next:** Wi-Fi from the touch screen through a root helper (DELIVERY.md
+  section 5; the service can't run nmcli); hosting the admin site; the
+  Kwiver website's request API.
 
 ## Course admin site (builder/), Nov 22 2026
 

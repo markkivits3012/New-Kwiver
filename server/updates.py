@@ -184,8 +184,7 @@ class Updater:
         done = []
         try:
             have = self.downloads()
-            listing = self._call("/api/cart/updates?have=" + ",".join(
-                f"{k}:{v.get('sha256', '')}" for k, v in sorted(have.items())))
+            listing = self._call("/api/cart/updates?have=" + self._have())
             courses = listing.get("courses") if isinstance(listing, dict) else None
             if not isinstance(courses, list):
                 raise UpdateError("The Kwiver site sent something unexpected.")
@@ -195,6 +194,8 @@ class Updater:
             for c in todo:
                 self._install(c)
                 done.append(c["id"])
+            if done:  # tell the site what the cart has now (it shows "up to date" from this)
+                self._call("/api/cart/updates?have=" + self._have())
             if not courses:
                 msg = "No courses are assigned to this cart yet."
             elif not done:
@@ -211,6 +212,9 @@ class Updater:
                 self._busy = False
             if done:
                 self.on_installed(done)
+
+    def _have(self):
+        return ",".join(f"{k}:{v.get('sha256', '')}" for k, v in sorted(self.downloads().items()))
 
     def _install(self, c):
         cid, size, name = c["id"], c["size"], str(c.get("name") or c["id"])[:60]

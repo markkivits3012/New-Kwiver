@@ -46,9 +46,13 @@ Decided (Dec 10 2026):
   From then on only that secret is accepted for that id. 10 wrong codes per
   address per hour locks the address out for the hour. A cart whose SD card was
   wiped has a new id; an admin unpairs the old one.
-- The admin site's **Carts** page (still the placeholder) will list carts and
-  open codes: owner, courses assigned, what the cart last said it has,
-  last seen; make a code; change a cart's courses; unpair.
+- The admin site's **Carts** page lists paired carts (owner, last check, each
+  assigned course: up to date / update waiting / not on the cart yet / not
+  published), open pairing codes, and every library course with its published
+  version (Publish / Publish again, flagged when edited since). Make a code
+  (owner + courses), Edit a cart's owner and courses, Unpair. Each course's
+  Manage tab has a Publish panel too. The cart reports what it has at each
+  check and again after installing, which is where "up to date" comes from.
 - Later, the Kwiver website asks for courses on the owner's behalf
   (e.g. `POST /api/site/requests` with a site key) and shows the owner the
   pairing code; until then the Kwiver team does both on the admin site.
@@ -128,6 +132,7 @@ Decided (Dec 10 2026):
   only `app/` and `server/` are installed on the Pi), with a `durable` mode
   that fsyncs every file and folder.
 
-Next: the Carts page and a Publish button on the admin site; Wi-Fi from the
-touch screen (section 5); hosting the admin site with HTTPS; the Kwiver
-website's request API.
+- Admin site Carts page and the Manage tab's Publish panel (Dec 10).
+
+Next: Wi-Fi from the touch screen (section 5); hosting the admin site with
+HTTPS; the Kwiver website's request API.

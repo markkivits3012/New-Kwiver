@@ -244,7 +244,9 @@ update. Tashua Knolls (the project root) can't be removed this way.
 ### Courses over Wi-Fi (in progress)
 
 A cart with internet (Wi-Fi or a phone hotspot) can fetch the courses the
-course admin site assigns it: Settings → **Course updates** shows the cart's
+course admin site assigns it. On the admin site, **Publish** the course (its
+Manage tab, or the Carts page), then on the Carts page make a pairing code for
+the owner with their courses. On the cart: Settings → **Course updates** shows the cart's
 id; type the pairing code the admin site made for it, then **Check for
 updates**. Downloaded courses go in `/var/lib/golf-map/courses/<id>/` and win
 over the same course installed by USB. The cart needs

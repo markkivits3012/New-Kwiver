@@ -6,20 +6,22 @@ what's next). Details belong in the docs it links to; keep this short.
 
 ## Now (Dec 10 2026, end of day)
 
-- `main` = GitHub `main` at ceb64e2; the `course-delivery` branch is merged
+- `main` = GitHub `main` at 935dab9; the `course-delivery` branch is merged
   and deleted. Only untracked: `courses/tashua-knolls/` (not part of this work).
 - **Pi:** runs 89fc3c4 (course updates + Wi-Fi). Hotspot join works there.
-  It doesn't have ceb64e2 yet (only `pi/set-update-server.sh` matters for
-  it); send a new package once the admin site is hosted.
-- **Admin site hosting:** code and guide done ([HOSTING.md](HOSTING.md)),
-  never run on a real server. Waiting on the user: rent a VPS (Ubuntu 24.04 /
+  Since then only admin-site work and `pi/set-update-server.sh` changed;
+  send a new package once the admin site is hosted.
+- **Admin site:** hosting code and guide done ([HOSTING.md](HOSTING.md)),
+  never run on a real server. The Kwiver website's request API is done too
+  (935dab9; DELIVERY.md section 6), tested on the PC only. Waiting on the user: rent a VPS (Ubuntu 24.04 /
   Debian 12, 2 GB), point the subdomain at it.
 - **Next, in order:** set up the VPS (`deploy/setup-admin.sh`), move the
   library up, add an account; package to the Pi and
   `set-update-server.sh https://<subdomain>`; pair the cart and download a
   course over the hotspot. Also: a wrong Wi-Fi password once on the Pi.
-- **Website request API:** built on the admin site (uncommitted), see below.
-- **Later:** the Kwiver website itself (owner accounts, pages that call the API).
+  Then make the website key (HOSTING.md step 5).
+- **Later:** the Kwiver website itself (owner accounts, pages that call the
+  API); nothing decided about it yet (where it runs, how owners sign up).
 
 ## Course delivery over Wi-Fi (merged into `main`), Dec 10 2026
 
@@ -118,7 +120,7 @@ what's next). Details belong in the docs it links to; keep this short.
   under the service's sandbox.
 - Next: rent the VPS, point the subdomain at it, follow HOSTING.md.
 
-### Kwiver website request API (Dec 10, uncommitted)
+### Kwiver website request API (Dec 10, 935dab9, pushed)
 
 - The admin site has the API the separate Kwiver website calls (server to
   server, `Kwiver-Site` key from `--new-site-key`): published courses, make /

@@ -4,18 +4,18 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Course delivery over Wi-Fi (branch `course-delivery`), Dec 10 2026
+## Course delivery over Wi-Fi (merged into `main`), Dec 10 2026
 
 ### Where it stands
 
-- All on branch **`course-delivery`, not merged into `main`**: d2050ad
-  (cart id, pairing, check for updates, admin cart API), d5572bf (admin
-  Carts page), 89fc3c4 (Wi-Fi from the touch screen). Nothing pushed.
-- **The Pi runs 89fc3c4 (the branch)** since Dec 10, updated over SSH
-  (`kwiver.local` reached from the work PC; backup
-  `~/golfmap-backups/20261210-084425`). The next package from `main` would
-  take these features off again until the branch is merged. The same package
-  is on the stick (E: on the work PC; D: there is a fixed disk).
+- **Merged into `main`** on GitHub (PR #1, merge commit 563b41f, Dec 10):
+  d2050ad (cart id, pairing, check for updates, admin cart API), d5572bf
+  (admin Carts page), 89fc3c4 (Wi-Fi from the touch screen), ba78fb5
+  (worklog). Pull `main` on each PC.
+- **The Pi runs 89fc3c4** since Dec 10, updated over SSH (`kwiver.local`
+  reached from the work PC; backup `~/golfmap-backups/20261210-084425`). Its
+  code is all in `main` now, so packages from `main` keep it. The same
+  package is on the stick (E: on the work PC; D: there is a fixed disk).
 - **Checked on the Pi over SSH:** `golf-map-wifi.path` active,
   `/run/golf-map` made by the service; a scan through `/api/wifi` ran the
   root helper and nmcli and came back with the real networks (on "PG Wi-Fi",
@@ -78,8 +78,7 @@ what's next). Details belong in the docs it links to; keep this short.
 ### Later
 
 - Host the admin site (cloud, HTTPS); the Kwiver website's request API
-  (owner asks for a course, gets the pairing code); merge the branch into
-  `main` once it has worked on the Pi.
+  (owner asks for a course, gets the pairing code).
 
 ## Course admin site (builder/), Nov 22 2026
 

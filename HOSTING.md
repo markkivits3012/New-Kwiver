@@ -1,0 +1,101 @@
+# Hosting the course admin site
+
+The Kwiver Golf course admin site (`builder/`) on a small Linux server, so carts
+on any Wi-Fi or phone hotspot can fetch their courses (Settings › Course
+updates, [DELIVERY.md](DELIVERY.md)). Courses are built, edited and published
+there too: one library for everyone.
+
+```
+ cart ──HTTPS──> Caddy (:443, certificate from Let's Encrypt) ──> builder.py --hosted (127.0.0.1:8090)
+                                                                    /var/lib/kwiver-admin: library, accounts, carts
+```
+
+## What you need
+
+- A VPS with **Ubuntu 24.04 or Debian 12+**, 2 GB RAM (course builds use it),
+  20 GB disk. Any provider (Hetzner, DigitalOcean, AWS Lightsail, ...).
+  Open ports **22, 80, 443** (80 is only for the certificate).
+- A **subdomain** you own, e.g. `admin.example.com`, with a DNS **A record**
+  pointing at the server's address. Set it before step 2: Caddy needs it to
+  get the certificate.
+
+## 1. Copy the repo to the server
+
+From the PC (repo root, committed work only):
+
+```bash
+git archive --format=tar.gz --prefix=kwiver/ -o kwiver.tgz HEAD
+scp kwiver.tgz <you>@<server>:
+ssh <you>@<server> "tar xzf kwiver.tgz"
+```
+
+## 2. Set it up
+
+```bash
+sudo bash kwiver/deploy/setup-admin.sh admin.example.com
+sudo -u kwiveradmin python3 /opt/kwiver-admin/builder/builder.py --work /var/lib/kwiver-admin --add-user <name>
+sudo systemctl restart kwiver-admin
+```
+
+The script installs `python3`, `python3-pil` and `caddy`, copies `builder/`,
+`server/` and `tools/` to `/opt/kwiver-admin` (read-only), runs the site as the
+sandboxed service `kwiver-admin` (user `kwiveradmin`, writes only
+`/var/lib/kwiver-admin`), and points Caddy at it. It prints what it did and is
+safe to re-run. Then open `https://admin.example.com` and sign in.
+
+`--hosted` makes the site safe for the internet: no sign-up page (accounts only
+with `--add-user`, which also resets a password), cookies only over HTTPS, 10
+wrong passwords from one address lock it out for 15 minutes, client addresses
+taken from Caddy, and no "Copy into the repo" (there is none on the server).
+
+Reading scorecard photos needs the `anthropic` package
+(`sudo apt install python3-pip && sudo pip install --break-system-packages anthropic`)
+and `ANTHROPIC_API_KEY=...` in `/etc/kwiver-admin.env` (`chmod 600`), then a restart.
+
+## 3. Move the library up (once)
+
+The PC's library, accounts and carts are in `builder/work/`. Copy them to the
+server and restart (this replaces whatever the server has):
+
+```bash
+# on the PC, repo root
+tar czf work.tgz -C builder work
+scp work.tgz <you>@<server>:
+# on the server
+sudo systemctl stop kwiver-admin
+sudo tar xzf work.tgz --strip-components=1 -C /var/lib/kwiver-admin
+sudo chown -R kwiveradmin:kwiveradmin /var/lib/kwiver-admin
+sudo systemctl start kwiver-admin
+```
+
+After that, work on the hosted site, not the PC's copy.
+
+## 4. Point the carts at it
+
+On each Pi (with the current package installed):
+
+```bash
+sudo bash tashua-golf-map/pi/set-update-server.sh https://admin.example.com
+```
+
+Then on the cart: Settings › Wi-Fi to get online, Settings › Updates › Pair
+with a code from the site's Carts page, Check for updates.
+
+## Updating the site
+
+Copy in a newer repo (step 1) and run `setup-admin.sh` again: it swaps the code
+and restarts; the library in `/var/lib/kwiver-admin` stays.
+
+## Backups
+
+Everything is in `/var/lib/kwiver-admin`. For example, nightly:
+`sudo tar czf /root/kwiver-admin-$(date +%F).tgz -C /var/lib kwiver-admin`
+and copy it off the server. Losing `carts.json` means every cart pairs again.
+
+## Checking on it
+
+```bash
+systemctl status kwiver-admin caddy
+journalctl -u kwiver-admin -n 50
+journalctl -u caddy -n 50        # certificate problems: DNS not pointing here, port 80 closed
+```

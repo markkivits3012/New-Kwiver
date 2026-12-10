@@ -5,6 +5,9 @@ complete (scorecard, photos), fence off ground the cart must avoid, and hand
 out as course files (.zip) or copy into the repo's courses/.
 
     python builder/builder.py              # then open http://127.0.0.1:8090
+    python3 builder.py --hosted --work /var/lib/kwiver-admin
+                                           # on the internet, behind Caddy (HTTPS): see HOSTING.md
+    python3 builder.py --work ... --add-user NAME    # make an account or reset its password
 
 Needs what tools/build_all.py needs: internet and Pillow. Everything it keeps
 goes in builder/work/ (gitignored): users.json, courses/<id>/ (the library:
@@ -95,7 +98,9 @@ STATIC = {"/": ("index.html", "text/html"), "/builder.js": ("builder.js", "text/
 PHOTO_TYPES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp"}
 CTYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml"}
 
-_cfg = {"work": None, "register": True}
+_cfg = {"work": None, "register": True, "hosted": False}
+LOGIN_FAILS = 10        # wrong passwords per address per 15 minutes before it's locked out
+_login_fails = {}       # address -> [times]
 _lock = threading.Lock()
 _users = {}      # name -> {"salt", "hash", "iters", "created"}
 _sessions = {}   # token -> (user, expires)
@@ -157,6 +162,26 @@ def register(name, pw):
                         "created": stamp()}
         write_json(work("users.json"), _users)
     return True, name
+
+
+def add_user(name):
+    """--add-user: on the server's command line, so no one can sign up over the internet.
+    The running site reads users.json at start: restart it afterwards."""
+    import getpass
+    if not re.fullmatch(r"[a-z0-9_.-]{3,32}", name):
+        sys.exit("user name: 3-32 lowercase letters, digits, . _ -")
+    pw = getpass.getpass(f"Password for {name}: ")
+    if pw != getpass.getpass("Again: "):
+        sys.exit("the passwords don't match")
+    if not 8 <= len(pw) <= 200:
+        sys.exit("password: at least 8 characters")
+    salt = secrets.token_hex(16)
+    new = name not in _users
+    _users[name] = {**_users.get(name, {}), "salt": salt, "hash": _hash(pw, salt, PBKDF2_ITERS),
+                    "iters": PBKDF2_ITERS, "created": _users.get(name, {}).get("created") or stamp()}
+    write_json(work("users.json"), _users)
+    print(f"{'Added' if new else 'New password for'} {name}. Restart the site to use it"
+          " (sudo systemctl restart kwiver-admin).")
 
 
 def check_password(name, pw):
@@ -1086,12 +1111,39 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": ok, "msg": msg})
 
     def _file(self, path, ctype, extra=(), cache="no-store"):
+        """Streamed: course packages run to tens of MB, and several carts may fetch at once."""
         try:
-            with open(path, "rb") as f:
-                body = f.read()
+            f = open(path, "rb")
         except OSError:
             return self.send_error(404)
-        self._send(200, body, ctype, extra, cache)
+        with f:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers()
+            try:
+                shutil.copyfileobj(f, self.wfile, 256 * 1024)
+            except ConnectionError:
+                pass  # the cart lost its connection; it checks the hash and tries again
+
+    def _addr(self):
+        """The client's address. Hosted, Caddy on this machine forwards every
+        request and appends the real address to X-Forwarded-For; the last entry
+        is the one Caddy saw (earlier ones are whatever the client claimed)."""
+        peer = self.client_address[0]
+        if _cfg["hosted"] and peer in ("127.0.0.1", "::1"):
+            fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
+            return fwd or peer
+        return peer
+
+    def end_headers(self):
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        super().end_headers()
 
     def do_GET(self):
         url = urlparse(self.path)
@@ -1158,7 +1210,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(401, {"ok": False, "msg": "This cart isn't paired with Kwiver. Pair it first."})
         if route == "/api/cart/updates":
             q = parse_qs(url.query).get("have", [""])[0]
-            return self._reply(True, cart_updates(cart, q, self.client_address[0]))
+            return self._reply(True, cart_updates(cart, q, self._addr()))
         m = re.fullmatch(rf"/api/cart/courses/({ID_RE})\.zip", route)
         if m and m.group(1) in _carts["carts"][cart]["courses"] and published(m.group(1)):
             return self._file(work("published", f"{m.group(1)}.zip"), "application/zip")
@@ -1193,16 +1245,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(413)
         except ValueError:
             return self.send_error(400)
-        cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}"
+        cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}" + ("; Secure" if _cfg["hosted"] else "")
         if route == "/api/cart/pair":
-            return self._reply(*pair_cart(self.client_address[0], body))
+            return self._reply(*pair_cart(self._addr(), body))
         if route == "/api/register":
             ok, msg = register(body.get("user"), body.get("password"))
             extra = [("Set-Cookie", cookie.format(new_session(msg), SESSION_S))] if ok else []
             return self._json(200, {"ok": ok, "msg": msg}, extra)
         if route == "/api/login":
-            name = body.get("user")
+            name, addr, now = body.get("user"), self._addr(), time.time()
+            with _lock:
+                fails = [t for t in _login_fails.get(addr, []) if t > now - 900]
+                _login_fails[addr] = fails
+            if len(fails) >= LOGIN_FAILS:
+                return self._reply(False, "too many wrong passwords; try again in 15 minutes")
             if not check_password(name, body.get("password")):
+                with _lock:
+                    fails.append(now)
                 return self._reply(False, "wrong user name or password")
             return self._json(200, {"ok": True, "msg": name},
                               [("Set-Cookie", cookie.format(new_session(name), SESSION_S))])
@@ -1271,6 +1330,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(*delete_photo(cid, body.get("name")))
         if act == "publish":
             return self._reply(*publish(user, cid))
+        if act == "to-repo" and _cfg["hosted"]:
+            return self._reply(False, "the hosted site has no repo: download the course file instead")
         if act == "to-repo":
             return self._reply(*to_repo(user, cid, body.get("force") is True))
         if act == "delete":
@@ -1284,14 +1345,20 @@ def main():
     ap.add_argument("--port", type=int, default=8090)
     ap.add_argument("--work", default=os.path.join(HERE, "work"), help="where accounts and courses are kept")
     ap.add_argument("--no-register", action="store_true", help="only existing users can sign in")
+    ap.add_argument("--hosted", action="store_true",
+                    help="on the internet behind Caddy (HTTPS): no registration (use --add-user), secure cookies,"
+                         " client addresses from X-Forwarded-For, no copying into a repo")
+    ap.add_argument("--add-user", metavar="NAME", help="make an account (or set a new password) and exit")
     args = ap.parse_args()
-    _cfg.update(work=os.path.abspath(args.work), register=not args.no_register)
+    _cfg.update(work=os.path.abspath(args.work), register=not (args.no_register or args.hosted), hosted=args.hosted)
     os.makedirs(lib(), exist_ok=True)
     _users.update(read_json(work("users.json"), {}) or {})
+    if args.add_user:
+        return add_user(args.add_user)
     _carts.update(read_json(work("carts.json"), {}) or {})
     if not _users:
-        print(f"no accounts in {work('users.json')}: register on the page"
-              + ("" if _cfg["register"] else " (start without --no-register)"))
+        print(f"no accounts in {work('users.json')}: "
+              + ("register on the page" if _cfg["register"] else "make one with --add-user NAME"))
     load_jobs()
     threading.Thread(target=worker, daemon=True).start()
     srv = ThreadingHTTPServer((args.bind, args.port), Handler)

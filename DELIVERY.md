@@ -135,7 +135,8 @@ Decided (Dec 10 2026):
   power-cut recovery); `coursedir.use_downloads()` reads `<state>/courses`;
   Settings → **Course updates** (cart id, Pair with a number pad, Check for
   updates with a progress bar, downloaded courses, Restart now);
-  `--updates-url` or `GOLFMAP_UPDATES_URL` for the admin site's address.
+  `--updates-url` or `GOLFMAP_UPDATES_URL` for the admin site's address
+  (`pi/set-update-server.sh` writes a drop-in). Hosting: [HOSTING.md](HOSTING.md).
 - Admin site (`builder/builder.py`): `carts.json`, publish, pairing codes,
   assign, unpair (API only), and the cart API.
 - `coursepack.py` moved from `tools/` to `server/` (the cart unpacks with it;

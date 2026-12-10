@@ -80,10 +80,31 @@ what's next). Details belong in the docs it links to; keep this short.
 - Known: after an admin unpairs a cart, the cart says "Paired" until its next
   check fails with "Pair it first".
 
+### Hosting the admin site (Dec 10, uncommitted)
+
+- Decided: a Linux VPS (provider not picked yet), a subdomain the user owns,
+  courses built on the server (one library). Guide: [HOSTING.md](HOSTING.md).
+- `builder.py --hosted`: no sign-up (`--add-user NAME` makes or resets an
+  account from the server's shell), `Secure` cookie, 10 wrong passwords per
+  address per 15 min, client address from Caddy's `X-Forwarded-For` (last
+  entry only), no "copy into repo", X-Frame-Options; course packages are now
+  streamed, not read into memory.
+- `deploy/setup-admin.sh <domain>` (apt python3, python3-pil, caddy; code to
+  `/opt/kwiver-admin`; sandboxed `kwiver-admin.service` as `kwiveradmin`,
+  state `/var/lib/kwiver-admin`; Caddyfile with automatic HTTPS; re-run to
+  update). `pi/set-update-server.sh <url>|off` writes the cart's drop-in.
+- Tested on the PC: hosted-mode checks (sign-up refused, cookie flags, lockout,
+  spoofed X-Forwarded-For ignored, --add-user) and the delivery end-to-end
+  script with streamed downloads. **Not tested:** setup-admin.sh and the
+  service unit on a real Debian/Ubuntu (no WSL/Docker on the work PC; syntax
+  only), Caddy/Let's Encrypt, set-update-server.sh on the Pi, course builds
+  under the service's sandbox.
+- Next: rent the VPS, point the subdomain at it, follow HOSTING.md.
+
 ### Later
 
-- Host the admin site (cloud, HTTPS); the Kwiver website's request API
-  (owner asks for a course, gets the pairing code).
+- The Kwiver website's request API (owner asks for a course, gets the
+  pairing code).
 
 ## Course admin site (builder/), Nov 22 2026
 

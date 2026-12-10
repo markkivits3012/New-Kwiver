@@ -250,8 +250,10 @@ Manage tab, or the Carts page), then on the Carts page make a pairing code for
 the owner with their courses. On the cart: Settings → **Course updates** shows the cart's
 id; type the pairing code the admin site made for it, then **Check for
 updates**. Downloaded courses go in `/var/lib/golf-map/courses/<id>/` and win
-over the same course installed by USB. The cart needs
-`GOLFMAP_UPDATES_URL` in `golf-map.service`. Design and status: [DELIVERY.md](DELIVERY.md).
+over the same course installed by USB. The cart needs the
+site's address: `sudo bash pi/set-update-server.sh https://admin.example.com`.
+Putting the site on a server with HTTPS: [HOSTING.md](HOSTING.md). Design and
+status: [DELIVERY.md](DELIVERY.md).
 
 ## Scorecard: tees, yards, slope/rating, stroke index (optional)
 

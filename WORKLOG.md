@@ -6,60 +6,80 @@ what's next). Details belong in the docs it links to; keep this short.
 
 ## Course delivery over Wi-Fi (branch `course-delivery`), Dec 10 2026
 
-- Design in [DELIVERY.md](DELIVERY.md). Decided: admin site on a cloud
-  server with HTTPS; cart owners get accounts on a separate Kwiver website
-  (its request API not designed yet); carts pair with a one-time 6-digit code
-  made on the admin site; Check for updates only adds or updates courses.
-- **Built (not committed; on the branch, not `main`):**
-  - Cart: `server/updates.py`: id `KW-XXXX-XXXX` + secret in
-    `/var/lib/golf-map/cart.json`; pairing; check, download (SHA-256 and size
-    checked), unpack into `/var/lib/golf-map/courses/<id>/` (fsynced, swapped
-    whole); `recover()` at start cleans up and undoes a swap cut by a power
-    cut. `coursedir.use_downloads()`: downloaded courses win over USB ones.
-    Endpoints `/api/updates`, `/updates/pair`, `/updates/check`,
-    `/updates/restart`. Settings → **Course updates** page (pair pad, check,
-    progress, Restart now when the course on screen was updated).
-    `--updates-url` / `GOLFMAP_UPDATES_URL` (commented in golf-map.service).
-  - Admin site: `carts.json`, `POST /api/courses/<id>/publish`
-    (`work/published/<id>.zip/.json`), pairing codes, assign, unpair, and the
-    cart API (`/api/cart/pair`, `/api/cart/updates`, `/api/cart/courses/<id>.zip`).
-  - `coursepack.py` moved `tools/` -> `server/` (the Pi only gets `app/` and
-    `server/`), with a `durable` (fsync) mode.
-- **Tested on the PC only** (scratch admin work dir
-  `builder/work/delivery-test`, cart state `logs/delivery-test`, a test
-  script driving both servers): pairing (wrong code, one use), wrong secret
-  401, unassigned course 404, install, "up to date", damaged package refused
-  with the old course kept and nothing left behind, republish -> new version,
-  power-cut recovery; in the browser at 800x480: the page, the pad, Restart now
-  reloading the updated course.
-- **Not yet tested:** anything on the Pi (the sandboxed service reaching the
-  internet and DNS with `RestrictAddressFamilies=AF_INET AF_INET6`, SD card
-  speed and space, a real power cut mid-install), HTTPS, a big course over a
-  phone hotspot.
-- **Admin site Carts page** (Dec 10, later): paired carts with each course's
-  state on the cart, pairing codes (make one: owner + courses), edit a cart's
-  courses, unpair, Publish / Publish again per course (flagged when edited
-  since); a Publish panel on each course's Manage tab. Fix: the cart now
-  reports what it has again after installing, or the site kept showing
-  "update waiting". Tested in the browser against the scratch work dir with
-  the test cart checking in; the e2e script still passes.
-- Known: after an admin unpairs a cart, the cart still says "Paired" until
-  its next check fails with "Pair it first".
-- **Wi-Fi from the touch screen** (Dec 10, later; DELIVERY.md section 5):
-  Settings → Wi-Fi (scan, join with a password keyboard, join saved, forget);
-  `server/wifi.py` writes requests to `/run/golf-map` (the service's new
-  `RuntimeDirectory`), root `pi/wifi_helper.py` answers via
-  `golf-map-wifi.path/.service` with nmcli. install.sh and update.sh install
-  and enable them; `golf-map.service` gets `--wifi-dir /run/golf-map`.
-  Tested on the PC only with `--mock-wifi` (a fake nmcli through the real
-  helper code): list, wrong then right password, saved join, forget, bad
-  requests refused, keyboard fits 800x480 (keys 48x46).
-- **Not yet tested on the Pi:** the path unit firing, the helper's sandbox
-  (`RestrictAddressFamilies=AF_UNIX`, `ReadWritePaths=/run/golf-map`), real
-  nmcli output and error texts (wrong-password matching), whether NetworkManager
-  lets root-without-a-session do all this (it should), joining a phone hotspot.
-- **Next:** take the whole thing to the Pi (`update.sh` installs the
-  helper); hosting the admin site; the Kwiver website's request API.
+### Where it stands
+
+- All on branch **`course-delivery`, not merged into `main`**: d2050ad
+  (cart id, pairing, check for updates, admin cart API), d5572bf (admin
+  Carts page), 89fc3c4 (Wi-Fi from the touch screen). Nothing pushed.
+- **The Pi runs 89fc3c4 (the branch)** since Dec 10, updated over SSH
+  (`kwiver.local` reached from the work PC; backup
+  `~/golfmap-backups/20261210-084425`). The next package from `main` would
+  take these features off again until the branch is merged. The same package
+  is on the stick (E: on the work PC; D: there is a fixed disk).
+- **Checked on the Pi over SSH:** `golf-map-wifi.path` active,
+  `/run/golf-map` made by the service; a scan through `/api/wifi` ran the
+  root helper and nmcli and came back with the real networks (on "PG Wi-Fi",
+  internet yes, saved and new networks marked). The cart made its id
+  (`KW-MTFW-98VG`); no update server set. Not yet: the screen itself after a
+  reboot, joining a network, a wrong password.
+- Design and decisions: [DELIVERY.md](DELIVERY.md) (admin site on a cloud
+  server with HTTPS; owners get accounts on a separate Kwiver website; carts
+  pair with a one-time 6-digit code; Check for updates only adds or updates).
+- Everything so far is **tested on the PC only** (simulator, browser at
+  800x480, an end-to-end script against a scratch admin library in
+  `builder/work/delivery-test` and cart state in `logs/delivery-test`;
+  `--mock-wifi` for Wi-Fi).
+
+### What's built
+
+- **Cart, course updates** (`server/updates.py`): id `KW-XXXX-XXXX` + secret
+  in `/var/lib/golf-map/cart.json`; pair with a code; Check for updates
+  downloads assigned, published courses (size and SHA-256 checked) into
+  `/var/lib/golf-map/courses/<id>/`, fsynced and swapped whole; a swap cut by
+  a power cut is undone at start. Downloaded courses win over USB ones
+  (`coursedir.use_downloads()`). Settings → **Updates** page; "Restart now"
+  only when the course on screen was updated. Needs `GOLFMAP_UPDATES_URL`
+  (commented in `golf-map.service`); unset, the page says no update server.
+- **Cart, Wi-Fi** (`server/wifi.py`, `pi/wifi_helper.py`,
+  `pi/golf-map-wifi.path/.service`): Settings → **Wi-Fi** (scan, join with a
+  password keyboard, rejoin saved, forget). The sandboxed server writes a
+  request in `/run/golf-map` (in memory); the root helper runs nmcli and
+  answers. `install.sh`/`update.sh` install and enable it.
+- **Admin site** (`builder/`): publish a course for carts
+  (`work/published/`), Carts page (paired carts with each course's state on
+  the cart, pairing codes, edit courses, unpair), Publish panel on each
+  course's Manage tab, and the cart API (`/api/cart/pair`, `/updates`,
+  `/courses/<id>.zip`). `coursepack.py` moved to `server/`.
+
+### Next: on the Pi
+
+1. (Done Dec 10 08:46: rebooted after the update; map server, kiosk and
+   Wi-Fi helper up, power 0x0, the Wi-Fi page was opened on the screen.)
+2. Settings → Wi-Fi: networks listed? Join the phone hotspot; try a wrong
+   password once (the "wrong password?" message matches nmcli's English error
+   text, never seen for real). If nothing answers:
+   `systemctl status golf-map-wifi.path golf-map-wifi.service`,
+   `journalctl -u golf-map-wifi`.
+3. Course updates can't be tried on the Pi until the admin site is reachable
+   from it: either host it, or for a home test run `builder.py --bind 0.0.0.0`
+   on the PC and set `GOLFMAP_UPDATES_URL=http://<pc-ip>:8090` in a
+   `golf-map.service` drop-in (the work PC can't reach the Pi's network).
+   Watch: DNS/internet from the sandboxed service
+   (`RestrictAddressFamilies=AF_INET AF_INET6`), SD card space, download time
+   over a hotspot.
+
+### Not yet tested anywhere
+
+- HTTPS; a real power cut mid-install; the Wi-Fi helper's sandbox and
+  NetworkManager letting it act as root without a session (it should).
+- Known: after an admin unpairs a cart, the cart says "Paired" until its next
+  check fails with "Pair it first".
+
+### Later
+
+- Host the admin site (cloud, HTTPS); the Kwiver website's request API
+  (owner asks for a course, gets the pairing code); merge the branch into
+  `main` once it has worked on the Pi.
 
 ## Course admin site (builder/), Nov 22 2026
 

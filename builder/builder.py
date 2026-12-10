@@ -43,6 +43,15 @@ API (JSON; POSTs need the header X-Trolley-Client: 1, like the cart server):
     POST /api/courses/<id>/delete    {"confirm": "<id>"}   moves it to work/trash/
     GET  /api/repo                   repo courses that can be imported
     POST /api/import                 {"repo": "<id>"}   or a raw .zip body (course file)
+    POST /api/courses/<id>/publish   pack the course as it is now for carts
+    GET  /api/carts                  carts, open pairing codes, published packages
+    POST /api/carts/code             {"owner", "courses": [id]}   a one-time pairing code (a day)
+    POST /api/carts/<cart>/assign    {"courses": [id], "owner"}
+    POST /api/carts/<cart>/unpair
+Cart API (no session; carts send Authorization: Kwiver-Cart <cart id> <secret>; DELIVERY.md):
+    POST /api/cart/pair              {"cart", "secret", "code"}   no Authorization needed
+    GET  /api/cart/updates?have=id:sha256,...   the published courses assigned to the cart
+    GET  /api/cart/courses/<id>.zip  one of them
 POST replies are {"ok": bool, "msg": ...} like the cart server's.
 """
 import argparse
@@ -687,6 +696,171 @@ def import_repo(user, rid):
             os.remove(tmp)
 
 
+# --- carts: pairing, assigned courses, packages they download (DELIVERY.md) --
+
+CART_RE = r"KW-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}"
+PAIR_S = 24 * 3600         # a pairing code lasts a day
+PAIR_FAILS = 10            # wrong codes per address per hour before it's locked out
+MAX_ASSIGNED = 50
+_carts = {"carts": {}, "codes": {}}   # work/carts.json
+_pair_fails = {}                       # address -> [times]
+
+
+def save_carts():
+    write_json(work("carts.json"), _carts)
+
+
+def published(cid):
+    """The package carts get for cid, or None: work/published/<id>.json + .zip."""
+    p = read_json(work("published", f"{cid}.json"))
+    return p if p and os.path.isfile(work("published", f"{cid}.zip")) else None
+
+
+def publish(user, cid):
+    """Pack the course as it is now for carts. Until then edits stay on the site."""
+    if busy(cid):
+        return False, "this course is being updated; try again when it's done"
+    os.makedirs(work("published"), exist_ok=True)
+    out = work("published", f"{cid}.zip")
+    man = coursepack.pack(lib(cid), cid, out, built_by=meta(cid).get("built_by") or user,
+                          builder="Kwiver Golf course admin")
+    h = hashlib.sha256()
+    with open(out, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    info = {"id": cid, "name": man["name"], "holes": man["holes"], "par": man["par"],
+            "version": time.strftime("%Y-%m-%dT%H:%M:%S"), "sha256": h.hexdigest(),
+            "size": os.path.getsize(out), "by": user}
+    write_json(work("published", f"{cid}.json"), info)
+    save_meta(cid, published=info["version"], published_by=user)
+    return True, info
+
+
+def _owner(v):
+    return isinstance(v, str) and 0 < len(v.strip()) <= 60
+
+
+def _assigned(v):
+    if not (isinstance(v, list) and len(v) <= MAX_ASSIGNED and all(isinstance(c, str) for c in v)):
+        return None
+    have = set(lib_ids())
+    return sorted(set(v)) if all(c in have for c in v) else None
+
+
+def new_pair_code(user, owner, courses):
+    """A one-time code for the owner to type on the cart's Settings page."""
+    courses = _assigned(courses if courses is not None else [])
+    if not _owner(owner):
+        return False, "owner: a name, up to 60 characters"
+    if courses is None:
+        return False, "pick courses from the library"
+    now = time.time()
+    with _lock:
+        for k in [k for k, v in _carts["codes"].items() if v["expires"] < now]:
+            del _carts["codes"][k]
+        code = f"{secrets.randbelow(10**6):06d}"
+        while code in _carts["codes"]:
+            code = f"{secrets.randbelow(10**6):06d}"
+        _carts["codes"][code] = {"owner": owner.strip(), "courses": courses, "by": user,
+                                 "made": stamp(), "expires": now + PAIR_S}
+        save_carts()
+    return True, {"code": code, "owner": owner.strip(), "courses": courses, "expires": now + PAIR_S}
+
+
+def pair_cart(addr, body):
+    """A cart sends {"cart", "secret", "code"}: the code ties it to its owner and
+    courses. Later requests must carry the same secret."""
+    cart, secret, code = body.get("cart"), body.get("secret"), body.get("code")
+    if not (isinstance(cart, str) and re.fullmatch(CART_RE, cart) and isinstance(secret, str)
+            and re.fullmatch(r"[0-9a-f]{64}", secret) and isinstance(code, str)):
+        return False, "bad pairing request"
+    now = time.time()
+    with _lock:
+        fails = [t for t in _pair_fails.get(addr, []) if t > now - 3600]
+        _pair_fails[addr] = fails
+        if len(fails) >= PAIR_FAILS:
+            return False, "Too many wrong codes. Try again in an hour."
+        c = _carts["codes"].get(code)
+        if not c or c["expires"] < now:
+            fails.append(now)
+            time.sleep(0.5)
+            return False, "Wrong or expired pairing code."
+        h = hashlib.sha256(secret.encode()).hexdigest()
+        old = _carts["carts"].get(cart)
+        if old and not hmac.compare_digest(old["secret_hash"], h):
+            return False, "This cart id is already paired to another cart. Ask Kwiver to unpair it."
+        _carts["carts"][cart] = {**(old or {}), "secret_hash": h, "owner": c["owner"], "courses": c["courses"],
+                                 "paired": stamp(), "paired_by": c["by"], "last_seen": stamp(), "last_addr": addr,
+                                 "installed": (old or {}).get("installed", {})}
+        del _carts["codes"][code]
+        save_carts()
+    return True, {"owner": c["owner"]}
+
+
+def cart_auth(header):
+    """'Kwiver-Cart <id> <secret>' -> the cart id, or None."""
+    parts = (header or "").split(" ")
+    if len(parts) != 3 or parts[0] != "Kwiver-Cart":
+        return None
+    c = _carts["carts"].get(parts[1])
+    h = hashlib.sha256(parts[2].encode()).hexdigest()
+    return parts[1] if c and hmac.compare_digest(c["secret_hash"], h) else None
+
+
+def cart_updates(cart, have, addr):
+    """The published courses assigned to the cart; notes what the cart has."""
+    got = {}
+    for item in (have or "").split(",")[:MAX_ASSIGNED * 2]:
+        k, _, v = item.partition(":")
+        if re.fullmatch(ID_RE, k) and re.fullmatch(r"[0-9a-f]{0,64}", v):
+            got[k] = v
+    with _lock:
+        c = _carts["carts"][cart]
+        c.update(last_seen=stamp(), last_addr=addr, installed=got)
+        save_carts()
+        assigned = list(c["courses"])
+    out = []
+    for cid in assigned:
+        p = published(cid)
+        if p:
+            out.append({k: p[k] for k in ("id", "name", "holes", "par", "version", "sha256", "size")})
+    return {"cart": cart, "owner": c["owner"], "courses": out}
+
+
+def assign_cart(user, cart, body):
+    courses = _assigned(body.get("courses"))
+    if courses is None:
+        return False, "pick courses from the library"
+    if "owner" in body and not _owner(body["owner"]):
+        return False, "owner: a name, up to 60 characters"
+    with _lock:
+        c = _carts["carts"][cart]
+        c["courses"] = courses
+        if "owner" in body:
+            c["owner"] = body["owner"].strip()
+        c.update(changed=stamp(), changed_by=user)
+        save_carts()
+    return True, carts_view()
+
+
+def unpair_cart(user, cart):
+    with _lock:
+        _carts["carts"].pop(cart, None)
+        save_carts()
+    return True, carts_view()
+
+
+def carts_view():
+    """For the Carts page: carts (never their secrets), open codes, published packages."""
+    now = time.time()
+    carts = [{"id": k, **{f: v.get(f) for f in ("owner", "courses", "paired", "last_seen", "installed")}}
+             for k, v in sorted(_carts["carts"].items())]
+    codes = [{"code": k, **{f: v[f] for f in ("owner", "courses", "by", "made", "expires")}}
+             for k, v in _carts["codes"].items() if v["expires"] > now]
+    pub = {cid: published(cid) for cid in lib_ids()}
+    return {"carts": carts, "codes": codes, "published": {k: v for k, v in pub.items() if v}}
+
+
 # --- builds ---------------------------------------------------------------
 
 def save_job(j):
@@ -931,6 +1105,8 @@ class Handler(BaseHTTPRequestHandler):
                               cache="max-age=3600")
         if route == "/api/me":
             return self._json(200, {"user": self._user(), "register": _cfg["register"]})
+        if route.startswith("/api/cart/"):
+            return self._cart_get(route, url)
         user = self._user()
         if not user:
             return self._json(401, {"ok": False, "msg": "sign in first"})
@@ -942,6 +1118,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, [safe_summary(c) for c in lib_ids()])
         if route == "/api/repo":
             return self._json(200, repo_list())
+        if route == "/api/carts":
+            return self._json(200, carts_view())
         m = re.fullmatch(r"/api/jobs/([0-9a-f-]+)/(log|check\.png)", route)
         if m:
             j = _jobs.get(m.group(1))
@@ -973,6 +1151,19 @@ class Handler(BaseHTTPRequestHandler):
                               cache="max-age=3600")
         return self.send_error(404)
 
+    def _cart_get(self, route, url):
+        cart = cart_auth(self.headers.get("Authorization"))
+        if not cart:
+            time.sleep(0.5)
+            return self._json(401, {"ok": False, "msg": "This cart isn't paired with Kwiver. Pair it first."})
+        if route == "/api/cart/updates":
+            q = parse_qs(url.query).get("have", [""])[0]
+            return self._reply(True, cart_updates(cart, q, self.client_address[0]))
+        m = re.fullmatch(rf"/api/cart/courses/({ID_RE})\.zip", route)
+        if m and m.group(1) in _carts["carts"][cart]["courses"] and published(m.group(1)):
+            return self._file(work("published", f"{m.group(1)}.zip"), "application/zip")
+        return self._json(404, {"ok": False, "msg": "That course isn't assigned to this cart."})
+
     def _body(self, limit):
         n = int(self.headers.get("Content-Length", "0"))
         if not 0 <= n <= limit:
@@ -1003,6 +1194,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_error(400)
         cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}"
+        if route == "/api/cart/pair":
+            return self._reply(*pair_cart(self.client_address[0], body))
         if route == "/api/register":
             ok, msg = register(body.get("user"), body.get("password"))
             extra = [("Set-Cookie", cookie.format(new_session(msg), SESSION_S))] if ok else []
@@ -1035,6 +1228,15 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     os.remove(tmp)
             return self._reply(*import_repo(user, body.get("repo")))
+        if route == "/api/carts/code":
+            return self._reply(*new_pair_code(user, body.get("owner"), body.get("courses")))
+        m = re.fullmatch(rf"/api/carts/({CART_RE})/(assign|unpair)", route)
+        if m:
+            if m.group(1) not in _carts["carts"]:
+                return self._reply(False, "no such cart")
+            if m.group(2) == "assign":
+                return self._reply(*assign_cart(user, m.group(1), body))
+            return self._reply(*unpair_cart(user, m.group(1)))
         m = re.fullmatch(r"/api/jobs/([0-9a-f-]+)/split", route)
         if m:
             j = _jobs.get(m.group(1))
@@ -1067,6 +1269,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(*read_card(user, cid, body.get("photos")))
         if act == "photos/delete":
             return self._reply(*delete_photo(cid, body.get("name")))
+        if act == "publish":
+            return self._reply(*publish(user, cid))
         if act == "to-repo":
             return self._reply(*to_repo(user, cid, body.get("force") is True))
         if act == "delete":
@@ -1084,6 +1288,7 @@ def main():
     _cfg.update(work=os.path.abspath(args.work), register=not args.no_register)
     os.makedirs(lib(), exist_ok=True)
     _users.update(read_json(work("users.json"), {}) or {})
+    _carts.update(read_json(work("carts.json"), {}) or {})
     if not _users:
         print(f"no accounts in {work('users.json')}: register on the page"
               + ("" if _cfg["register"] else " (start without --no-register)"))

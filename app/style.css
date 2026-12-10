@@ -249,6 +249,12 @@ svg { display: block; }
 .club.add .clubname { color: #ffb75c; }
 .club.on .clubyd { color: var(--text); font-weight: 700; }
 .sdot.bad { background: var(--red); box-shadow: 0 0 0 3px rgba(255, 77, 77, .2); }
+/* course updates */
+.cartid { font-size: 20px; letter-spacing: 1px; font-family: ui-monospace, monospace; }
+.updmsg { font-size: 16px; font-weight: 700; line-height: 1.35; }
+.updmsg.bad { color: var(--red); }
+.bar { height: 14px; border-radius: 7px; background: var(--bg); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
 
 /* modal, keypad, banner, toast */
 #modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }

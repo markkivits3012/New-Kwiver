@@ -1,0 +1,133 @@
+# Course delivery to carts (design, in progress)
+
+How a course gets from the Kwiver Golf course admin site (`builder/`) onto one
+cart over the internet, without a USB stick. Branch `course-delivery`.
+
+Decided (Dec 10 2026):
+- The admin site will run on a **cloud server with HTTPS** (a domain and a TLS
+  certificate); carts reach it from any Wi-Fi or phone hotspot.
+- Cart owners get accounts on a **separate Kwiver website**; it sends course
+  requests to the admin site (an API still to be designed). Admin-site users
+  stay the Kwiver team.
+- Carts are tied to owners with a **one-time 6-digit pairing code** the admin
+  site makes and the owner types on the cart.
+- "Check for updates" **only adds or updates** courses; courses no longer
+  assigned stay on the cart.
+
+```
+ player ──"I want course X on my cart"──> Kwiver website / admin site
+ admin  ── assigns course X to cart KW-7QF3-MX2A, publishes X ──> builder/work/
+ cart   ── Wi-Fi or phone hotspot ── "Check for updates" ── GET /api/cart/updates
+        <── [{id, name, version, sha256, size}] ── GET /api/cart/courses/X.zip
+        ── checks sha256, unpacks into /var/lib/golf-map/courses/X/, asks before showing it
+```
+
+## 1. Cart ID
+
+- Made by the cart's own map server (`server/updates.py`) the first time it starts, kept in
+  `/var/lib/golf-map/cart.json` (write-tmp, fsync, replace):
+  `{"id": "KW-7QF3-MX2A", "secret": "<64 hex>"}`.
+- The id is 8 random base32 characters (no 0/O/1/I), easy to read off the
+  screen and type on the website. Settings shows it under "Course updates".
+- The secret never leaves the cart except in the `Authorization` header to the
+  admin site. A reinstall that keeps `/var/lib/golf-map` keeps the id; wiping
+  the SD card makes a new cart (the admin re-assigns it).
+
+## 2. Carts on the admin site
+
+- `builder/work/carts.json`: `{"carts": {id: {"secret_hash", "owner",
+  "courses": [...], "paired", "paired_by", "last_seen", "last_addr",
+  "installed": {course: sha256}}}, "codes": {code: {"owner", "courses", "by",
+  "made", "expires"}}}`.
+- **Pairing**: an admin makes a code for an owner and their courses
+  (`POST /api/carts/code`, lasts a day, works once). On the cart, Settings →
+  Course updates → Pair, type the code; the cart sends its id, secret and the
+  code (`POST /api/cart/pair`), and the site keeps the SHA-256 of the secret.
+  From then on only that secret is accepted for that id. 10 wrong codes per
+  address per hour locks the address out for the hour. A cart whose SD card was
+  wiped has a new id; an admin unpairs the old one.
+- The admin site's **Carts** page (still the placeholder) will list carts and
+  open codes: owner, courses assigned, what the cart last said it has,
+  last seen; make a code; change a cart's courses; unpair.
+- Later, the Kwiver website asks for courses on the owner's behalf
+  (e.g. `POST /api/site/requests` with a site key) and shows the owner the
+  pairing code; until then the Kwiver team does both on the admin site.
+
+## 3. Packages and the download API
+
+- **Publish**: a course goes to carts only when an admin presses *Publish to
+  carts* on it, so half-finished edits in the library never reach a cart.
+  Publishing packs the course (the existing `coursepack` zip) into
+  `builder/work/published/<id>.zip` with `<id>.json`:
+  `{"version": "2026-12-10T14:02", "sha256", "size", "name", "holes", "par"}`.
+- Cart API (no cookie; every request after pairing carries
+  `Authorization: Kwiver-Cart <id> <secret>`; HTTPS in production):
+  - `POST /api/cart/pair {"cart", "secret", "code"}` → `{"owner"}`.
+  - `GET /api/cart/updates` → `{"cart": id, "owner", "courses": [{id, name, version, sha256, size}]}`
+    for the courses assigned to the cart that are published. Records
+    last_seen, and what the cart has from `have=<id>:<sha256>,...`.
+  - `GET /api/cart/courses/<id>.zip` → the published package, only if assigned.
+- Integrity: the cart refuses a package whose size or SHA-256 doesn't match the
+  listing. Over HTTPS that is enough (stdlib has no Ed25519 to check a
+  signature on the Pi); if the site ever has to run over plain HTTP, add an
+  HMAC of the sha256 with the cart's secret to the listing.
+
+## 4. Check, download, install on the cart
+
+- Downloaded courses live in **`/var/lib/golf-map/courses/<id>/`** (the
+  service can't write `/opt`). `coursedir` looks there first, then the
+  installed `courses/`, so a downloaded update of a USB-installed course wins.
+  Tashua Knolls (`tashua`) can't be replaced this way.
+- Settings → **Check for updates**: the server asks the admin site
+  (`GET /api/cart/updates`), compares each course's sha256 with
+  `/var/lib/golf-map/courses/installed.json`, and downloads what's new or
+  changed, one at a time:
+  1. stream to `courses/.dl-<id>.zip.part`, fsync, check size and SHA-256;
+  2. check free space (2x the unpacked size);
+  3. unpack to `courses/.<id>.import/` (the `coursepack` checks: no `..`,
+     only course files, course.js must parse), fsync every file;
+  4. `<id>` → `.<id>.old`, `.<id>.import` → `<id>`, fsync the folder,
+     delete `.<id>.old`; then update `installed.json`.
+  On start the server cleans up `.part` and `.import` and, if a power cut fell
+  between the two renames of step 4 (`<id>` missing, `.<id>.old` there), puts
+  the old one back. Anything that fails leaves the old course in place.
+- **Never switches course on its own.** A new course just appears in the course
+  list. If the course on screen was updated, the screen says so and offers
+  "Restart now" (the same restart as a course switch); otherwise it loads at
+  the next start.
+- Downloads run in a background thread; the screen polls
+  `GET /api/updates` for progress (state, course, bytes, message).
+
+## 5. Wi-Fi from the touch screen
+
+- The service can't run `nmcli` (sandboxed: no D-Bus, `AF_UNIX` not allowed,
+  no privileges), and shouldn't. A small root helper does it:
+  `golf-map-wifi.path` watches `/var/lib/golf-map/wifi/request.json`; when the
+  server writes a request (`scan`, `connect {ssid, password}`, `forget`,
+  `status`), `golf-map-wifi.service` (root oneshot, `pi/wifi-helper.sh` or a
+  short Python script) runs `nmcli` and writes `wifi/status.json`
+  (networks seen, the one connected, the last error). Passwords go into
+  NetworkManager's own profile store, not the state folder; the request file
+  is deleted once read.
+- Settings → **Wi-Fi**: networks found (signal bars, lock), tap one, type the
+  password with the on-screen keyboard (the one My Bag already uses), Connect.
+  Saved networks reconnect by themselves; a phone hotspot is just another
+  network.
+- Endpoints: `GET /api/wifi`, `POST /api/wifi {"cmd": "scan"|"connect"|"forget", ...}`.
+
+## First slice (built on this branch, tested on the PC)
+
+- Cart: `server/updates.py` (id, pairing, check, download, verify, install,
+  power-cut recovery); `coursedir.use_downloads()` reads `<state>/courses`;
+  Settings → **Course updates** (cart id, Pair with a number pad, Check for
+  updates with a progress bar, downloaded courses, Restart now);
+  `--updates-url` or `GOLFMAP_UPDATES_URL` for the admin site's address.
+- Admin site (`builder/builder.py`): `carts.json`, publish, pairing codes,
+  assign, unpair (API only), and the cart API.
+- `coursepack.py` moved from `tools/` to `server/` (the cart unpacks with it;
+  only `app/` and `server/` are installed on the Pi), with a `durable` mode
+  that fsyncs every file and folder.
+
+Next: the Carts page and a Publish button on the admin site; Wi-Fi from the
+touch screen (section 5); hosting the admin site with HTTPS; the Kwiver
+website's request API.

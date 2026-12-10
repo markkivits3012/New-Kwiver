@@ -12,6 +12,9 @@ Group=golfmap
 # Which course to show: tashua, or a folder in courses/ (e.g. whitney). To switch:
 #   sudo bash pi/set-course.sh whitney
 Environment=GOLF_COURSE=tashua
+# The Kwiver course admin site carts download courses from (Settings > Course
+# updates; see DELIVERY.md). Unset: the cart says no update server is set up.
+#Environment=GOLFMAP_UPDATES_URL=https://admin.example.com
 ExecStart=/usr/bin/python3 -I /opt/tashua-golf-map/server/gps_server.py --bind 127.0.0.1 --port 8080 --log-dir /var/lib/golf-map --course ${GOLF_COURSE}
 StateDirectory=golf-map
 Restart=always

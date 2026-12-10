@@ -1,9 +1,9 @@
 // Menu (course and tees), Score (handicap, hole-by-hole score, past rounds) and
-// Settings (GPS and remote status, My Bag) screens, the banner that offers to
+// Settings (GPS and remote status, My Bag, Course updates) screens, the banner that offers to
 // switch course when the GPS is at another installed course, and the club
 // suggestion under the Center yardage. Talks to the server's /api/courses,
 // /api/course, /api/courses/hidden, /api/player, /api/round, /api/rounds and /api/bag (store.py),
-// and /api/remote and /api/screen (remote.py);
+// /api/remote and /api/screen (remote.py), and /api/updates (updates.py);
 // reads the map's state through window.APP (end of app.js).
 (function () {
   "use strict";
@@ -35,12 +35,14 @@
   let teeSets = A.mapTeeSets(); // [{name, frac, yards[], color?, rating?, slope?, est?}]
   let tee = 0;                 // index into teeSets
   let round = null;            // {course, tee, hcp, scores: [n or null per hole]}
-  let open = null;             // "menu" | "score" | "history" | "settings" | "bag" | null
+  let open = null;             // "menu" | "score" | "history" | "settings" | "bag" | "updates" | null
   let sel = 0;                 // hole picked on the score screen
   let history = null;          // /api/rounds: finished rounds, newest first
   let histSel = 0, histPage = 0;
   let bag = { clubs: {} };     // /api/bag: {club: carry yards}
   let remote = null;           // /api/remote: the handheld remote's link, while Settings is open
+  let upd = null;              // /api/updates: cart id, pairing, download progress, while Course updates is open
+  let pairBuf = "";
   let lastDetect = 0;
   const dismissed = {};        // courses the golfer said "not now" to
 
@@ -234,7 +236,8 @@
   document.addEventListener("pointerdown", armIdle, true);  // any touch counts as activity
   function draw() {
     if (!open) return;
-    $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag" }[open];
+    $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag",
+      updates: "Course updates" }[open];
     const stop = A.trolley() ? `<button class="tbtn stop" data-act="stop">STOP</button>` : "";
     const back = (to, label) => `<button class="chipbtn" data-act="${to}">‹ <b>${label}</b></button>`;
     const [tools, body] = {
@@ -243,6 +246,7 @@
       history: () => [back("btnscore", "Score"), historyHtml()],
       settings: () => ["", settingsHtml()],
       bag: () => [`<span class="chipinfo">Tap a club to set its carry</span>` + back("btnsettings", "Settings"), bagHtml()],
+      updates: () => [back("btnsettings", "Settings"), updatesHtml()],
     }[open]();
     $("sheettools").innerHTML = tools + stop;
     $("sheetbody").innerHTML = body;
@@ -483,8 +487,67 @@
         ${remoteCard}</div>
         ${trolley}
         <div class="mrow"><button class="tbtn" data-act="btnbag">My Bag</button>
-          <button class="tbtn" data-act="touch">Touch calibration</button></div>
+          <button class="tbtn" data-act="btnupdates">Course updates</button>
+          <button class="tbtn" data-act="touch">Touch</button></div>
       </div></div>`;
+  }
+
+  // ---- course updates: the cart's id, pairing with the Kwiver site, downloads ---------------
+  // The course on screen is never swapped on its own: after it's updated the
+  // player is offered a restart (CLAUDE.md: never switch without asking).
+  function updatesHtml() {
+    const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+    if (!upd) return `<p class="note">Loading…</p>`;
+    const busy = ["checking", "downloading", "installing"].includes(upd.state);
+    const pct = upd.size ? Math.min(100, Math.round(100 * upd.got / upd.size)) : 0;
+    const mb = n => (n / 1e6).toFixed(1);
+    const progress = upd.state === "downloading"
+      ? `<div class="bar"><i style="width:${pct}%"></i></div><p class="note">${mb(upd.got)} of ${mb(upd.size)} MB</p>` : "";
+    const msg = upd.msg ? `<p class="updmsg ${upd.state === "error" ? "bad" : ""}">${esc(upd.msg)}</p>` : "";
+    const list = (upd.downloads || []).map(d => row(esc(d.name), esc((d.version || "").replace("T", " ").slice(0, 16)))).join("")
+      || `<p class="note">None yet.</p>`;
+    const restart = upd.restart
+      ? `<p class="updmsg">The course you're playing was updated. Restart to load it.</p>` : "";
+    return `<div class="cols">
+      <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${upd.paired ? "ok" : "weak"}"></i>This cart</div>
+        ${row("Cart ID", `<span class="cartid">${esc(upd.cart)}</span>`)}
+        ${row("Kwiver account", upd.paired ? esc(upd.owner || "Paired") : "Not paired")}
+        ${upd.server ? "" : `<p class="note">No update server set up (--updates-url).</p>`}
+        <p class="note">To get courses, the Kwiver team gives you a 6-digit pairing code for this cart.
+          The cart needs Wi-Fi or a phone hotspot to check.</p></div>
+        <div class="card"><div class="cardhead">Downloaded courses</div>${list}</div>
+      </div>
+      <div class="col"><div class="card"><div class="cardhead">Updates</div>
+        ${msg || `<p class="note">Courses assigned to this cart download here; the ones you have stay.</p>`}${progress}${restart}</div>
+        <div class="mrow"><button class="tbtn" data-act="pair"${busy || !upd.server ? " disabled" : ""}>${upd.paired ? "Pair again" : "Pair"}</button>
+          ${upd.restart ? `<button class="tbtn go" data-act="upd-restart">Restart now</button>` : ""}
+          <button class="tbtn go" data-act="upd-check"${busy || !upd.paired ? " disabled" : ""}>${busy ? "Checking…" : "Check for updates"}</button></div>
+      </div></div>`;
+  }
+  let updWas = null;
+  function pollUpdates() {
+    api("/api/updates").then(r => {
+      // new courses: refresh the Menu's list once the download is done
+      if (updWas && updWas !== "done" && r.state === "done" && (r.installed || []).length)
+        api("/api/courses").then(cs => { courses = cs.courses; hidden = cs.hidden || []; }, () => {});
+      updWas = r.state;
+      upd = r;
+    }, () => {});
+  }
+  function pairPad() {
+    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫"];
+    modal(`<h2>Pairing code</h2>
+      <div class="padval">${pairBuf.padEnd(6, "·")}</div>
+      <div class="pad">${keys.map(k => `<button class="tbtn" data-act="pkey" data-arg="${k}">${k}</button>`).join("")}</div>
+      <div class="mrow"><button class="tbtn" data-act="close">Cancel</button>
+        <button class="tbtn go" data-act="pair-go"${pairBuf.length === 6 ? "" : " disabled"}>Pair</button></div>`, true);
+  }
+  function pairGo() {
+    modal(`<h2>Pairing…</h2><p>Asking the Kwiver site.</p>`, true);
+    api("/api/updates/pair", { code: pairBuf })
+      .then(r => { upd = { ...upd, ...r }; closeModal(); toast(`Paired with ${r.owner || "Kwiver"}.`); draw(); },
+        e => modal(`<h2>Not paired</h2><p>${esc(e)}</p>
+          <div class="mrow"><button class="tbtn" data-act="close">OK</button></div>`));
   }
 
   // ---- my bag and the club suggestion ---------------------------------------------------
@@ -662,6 +725,21 @@
       case "btnscore": return show(open === "score" ? null : "score");
       case "btnsettings": return show(open === "settings" ? null : "settings");
       case "btnbag": return show("bag");
+      case "btnupdates": upd = null; pollUpdates(); return show("updates");
+      case "pair": pairBuf = ""; return pairPad();
+      case "pkey": pairBuf = arg === "⌫" ? pairBuf.slice(0, -1) : (pairBuf + arg).slice(0, 6); return pairPad();
+      case "pair-go": return pairGo();
+      case "upd-check": return api("/api/updates/check", {}).then(r => { upd = { ...upd, ...r }; draw(); }, e => toast(String(e)));
+      case "upd-restart":
+        modal(`<h2>Restarting…</h2><p>One moment.</p>`, true);
+        return api("/api/updates/restart", {}).then(() => {
+          // like a course switch: reload once the server is back with the new copy
+          const t0 = Date.now();
+          const poll = () => api("/api/updates")
+            .then(r => (!r.restart || Date.now() - t0 > 30000 ? location.reload() : setTimeout(poll, 800)))
+            .catch(() => setTimeout(poll, 800));
+          setTimeout(poll, 1200);
+        }, e => { closeModal(); toast(String(e)); });
       case "history": return show("history");
       case "hist": histSel = +arg; return draw();
       case "histpage": histPage = +arg; histSel = histPage * HIST_PAGE; return draw();
@@ -746,7 +824,8 @@
   A.hooks.render = () => { badge(); suggestClub(); };
   setInterval(() => {
     if (open === "settings") api("/api/remote").then(r => { remote = r; }, () => { remote = null; });
-    if (open === "settings" || open === "menu") draw();
+    if (open === "updates") pollUpdates();
+    if (open === "settings" || open === "menu" || open === "updates") draw();
   }, 1000);
 
   // ---- the handheld remote ------------------------------------------------------------

@@ -4,6 +4,42 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Course delivery over Wi-Fi (branch `course-delivery`), Dec 10 2026
+
+- Design in [DELIVERY.md](DELIVERY.md). Decided: admin site on a cloud
+  server with HTTPS; cart owners get accounts on a separate Kwiver website
+  (its request API not designed yet); carts pair with a one-time 6-digit code
+  made on the admin site; Check for updates only adds or updates courses.
+- **Built (not committed; on the branch, not `main`):**
+  - Cart: `server/updates.py`: id `KW-XXXX-XXXX` + secret in
+    `/var/lib/golf-map/cart.json`; pairing; check, download (SHA-256 and size
+    checked), unpack into `/var/lib/golf-map/courses/<id>/` (fsynced, swapped
+    whole); `recover()` at start cleans up and undoes a swap cut by a power
+    cut. `coursedir.use_downloads()`: downloaded courses win over USB ones.
+    Endpoints `/api/updates`, `/updates/pair`, `/updates/check`,
+    `/updates/restart`. Settings → **Course updates** page (pair pad, check,
+    progress, Restart now when the course on screen was updated).
+    `--updates-url` / `GOLFMAP_UPDATES_URL` (commented in golf-map.service).
+  - Admin site: `carts.json`, `POST /api/courses/<id>/publish`
+    (`work/published/<id>.zip/.json`), pairing codes, assign, unpair, and the
+    cart API (`/api/cart/pair`, `/api/cart/updates`, `/api/cart/courses/<id>.zip`).
+  - `coursepack.py` moved `tools/` -> `server/` (the Pi only gets `app/` and
+    `server/`), with a `durable` (fsync) mode.
+- **Tested on the PC only** (scratch admin work dir
+  `builder/work/delivery-test`, cart state `logs/delivery-test`, a test
+  script driving both servers): pairing (wrong code, one use), wrong secret
+  401, unassigned course 404, install, "up to date", damaged package refused
+  with the old course kept and nothing left behind, republish -> new version,
+  power-cut recovery; in the browser at 800x480: the page, the pad, Restart now
+  reloading the updated course.
+- **Not yet tested:** anything on the Pi (the sandboxed service reaching the
+  internet and DNS with `RestrictAddressFamilies=AF_INET AF_INET6`, SD card
+  speed and space, a real power cut mid-install), HTTPS, a big course over a
+  phone hotspot.
+- **Next:** admin site Carts page + Publish button (API exists); Wi-Fi from
+  the touch screen through a root helper (DELIVERY.md section 5; the service
+  can't run nmcli); hosting the admin site; the Kwiver website's request API.
+
 ## Course admin site (builder/), Nov 22 2026
 
 - The course builder is now the **Kwiver Golf course admin site** (navy and

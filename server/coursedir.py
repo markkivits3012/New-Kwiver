@@ -12,6 +12,11 @@ server swaps in only the course's own files (COURSE_FILES) for --course.
 
 GOLFMAP_COURSES_DIR moves the courses/ folder elsewhere, so the course builder
 (builder/) can run the tools/ scripts in a scratch folder, not the repo.
+
+On the cart, courses downloaded with "Check for updates" (updates.py) live in
+the state folder (<log-dir>/courses/<id>/, the only place the service can
+write). use_downloads() adds that folder; a course there wins over the same
+id installed by USB. Tashua Knolls is never replaced.
 """
 import json
 import os
@@ -21,7 +26,17 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 DEFAULT = "tashua"
 COURSES = os.environ.get("GOLFMAP_COURSES_DIR") or os.path.join(ROOT, "courses")
 # URL paths under app/ that belong to a course, not to the app
+_dl = {"dir": None}  # downloaded courses, if use_downloads() was called
 COURSE_FILES = ("course.js", "scorecard.json", "aerial/", "terrain3d/", "flyovers/", "review/keepout.png")
+
+
+def use_downloads(folder):
+    _dl["dir"] = os.path.abspath(folder)
+
+
+def downloaded(course):
+    d = _dl["dir"]
+    return bool(d) and os.path.isfile(os.path.join(d, course, "app", "course.js"))
 
 
 def base(course=DEFAULT):
@@ -29,6 +44,8 @@ def base(course=DEFAULT):
         return ROOT
     if not re.fullmatch(r"[a-z0-9_-]+", course):
         raise ValueError(f"bad course id {course!r}")
+    if downloaded(course):
+        return os.path.join(_dl["dir"], course)
     return os.path.join(COURSES, course)
 
 
@@ -45,8 +62,11 @@ def load_course(course=DEFAULT):
 def ids():
     """Every installed course: tashua, then each courses/<id>/ that has a course.js."""
     found = [DEFAULT] if os.path.isfile(path(DEFAULT, "app", "course.js")) else []
-    for c in sorted(os.listdir(COURSES)) if os.path.isdir(COURSES) else []:
-        if re.fullmatch(r"[a-z0-9_-]+", c) and os.path.isfile(path(c, "app", "course.js")):
+    names = set()
+    for d in (COURSES, _dl["dir"]):
+        names.update(os.listdir(d) if d and os.path.isdir(d) else [])
+    for c in sorted(names):
+        if re.fullmatch(r"[a-z0-9_-]+", c) and c != DEFAULT and os.path.isfile(path(c, "app", "course.js")):
             found.append(c)
     return found
 

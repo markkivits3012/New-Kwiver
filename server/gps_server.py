@@ -49,6 +49,11 @@ Course, player and scorecard API (saved under --log-dir; see store.py):
                                  replies with the rounds left
     GET  /api/bag                {"clubs": {club: carry yards}}
     POST /api/bag                replace it
+Course updates from the Kwiver course admin site (see updates.py, DELIVERY.md):
+    GET  /api/updates            cart id, paired, check progress {"state", "msg", "got", "size", ...}
+    POST /api/updates/pair       {"code": "123456"}: pair this cart with the code from the site
+    POST /api/updates/check      download and install the courses assigned to this cart
+    POST /api/updates/restart    reload the course on screen after it was updated
 Route review API (only with --review, on a PC):
     GET  /api/routes             the library (server/routes.json)
     POST /api/routes/review      {"id", "status", "by", "note"}
@@ -69,6 +74,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coursedir  # noqa: E402
 import remote  # noqa: E402
+import updates  # noqa: E402
 from store import Store  # noqa: E402
 
 APP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
@@ -84,7 +90,7 @@ _remote = {"link": None}
 _screen = {"hole": None, "t": 0.0, "par": [], "sc": [], "edits": {}}
 SCREEN_STALE_S = 30
 _course = {"id": coursedir.DEFAULT}
-_state = {"store": None, "courses": [], "course": None}  # Store, coursedir.summary() of each installed course, the course showing
+_state = {"store": None, "courses": [], "course": None, "updater": None, "stale": False}  # Store, coursedir.summary() of each installed course, the course showing
 
 
 def load_course():
@@ -279,6 +285,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, _state["store"].rounds())
         if route == "/api/bag":
             return self._json(200, _state["store"].bag())
+        if route == "/api/updates":
+            u = _state["updater"]
+            dl = [{"id": k, "name": v.get("name"), "version": v.get("version")} for k, v in sorted(u.downloads().items())]
+            return self._json(200, {**u.status(), "restart": _state["stale"], "downloads": dl})
         if route == "/api/routes":
             if not _review["lib"]:
                 return self.send_error(404, "Start the server with --review")
@@ -311,7 +321,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not ((route in ("/api/trolley/cmd", "/api/trolley/heartbeat") and gate)
                 or (route in ("/api/routes/review", "/api/routes/export") and lib)
                 or route in ("/api/course", "/api/courses/hidden", "/api/player", "/api/round",
-                             "/api/round/finish", "/api/rounds/delete", "/api/bag", "/api/screen")):
+                             "/api/round/finish", "/api/rounds/delete", "/api/bag", "/api/screen",
+                             "/api/updates/pair", "/api/updates/check", "/api/updates/restart")):
             return self.send_error(404)
         # Custom header + JSON type: a cross-site form or fetch can't send these
         # without a CORS preflight, which this server never approves.
@@ -347,6 +358,12 @@ class Handler(SimpleHTTPRequestHandler):
             ok, msg = store.save_bag(body)
         elif route == "/api/screen":
             ok, msg = set_screen(body)
+        elif route == "/api/updates/pair":
+            ok, msg = _state["updater"].pair(body.get("code"))
+        elif route == "/api/updates/check":
+            ok, msg = _state["updater"].check()
+        elif route == "/api/updates/restart":
+            ok, msg = (True, "Restarting.") if restart() else (False, "Nothing to reload.")
         elif route == "/api/trolley/heartbeat":
             gate.heartbeat()
             ok, msg = True, "ok"
@@ -379,16 +396,32 @@ def switch_course(cid):
     if cid == _course["id"]:
         return True, "Already showing it."
     _state["store"].save_course(cid)
+    restart(force=True)
+    return True, "Switching course."
 
-    def restart():
+
+def restart(force=False):
+    """Start the server again (new course, or the course on screen updated)."""
+    if not (force or _state["stale"]):
+        return False
+
+    def go():
         time.sleep(0.5)  # let the reply go out first
         gate = _trolley["gate"]
         if gate:
             gate.t.stop("course changed")
         argv = getattr(sys, "orig_argv", None) or [sys.executable] + sys.argv
         os.execv(sys.executable, [sys.executable] + argv[1:])
-    threading.Thread(target=restart, daemon=True).start()
-    return True, "Switching course."
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+def courses_installed(ids):
+    """After "Check for updates": new courses join the list; the course on
+    screen keeps running its old copy until the player says restart."""
+    _state["courses"] = [coursedir.summary(c) for c in coursedir.ids()]
+    if _course["id"] in ids:
+        _state["stale"] = True
 
 
 def set_screen(body):
@@ -489,9 +522,14 @@ def main():
                     help="enable the route review page and its API (PC only, not the Pi)")
     ap.add_argument("--log-dir", default=os.path.join(APP_DIR, "..", "logs"),
                     help="where the trolley command audit log goes")
+    ap.add_argument("--updates-url", default=os.environ.get("GOLFMAP_UPDATES_URL"),
+                    help="the Kwiver course admin site carts get courses from (e.g. https://admin.example.com)")
     coursedir.add_arg(ap)
     args = ap.parse_args()
     _state["store"] = Store(args.log_dir)
+    # before the course list: it reads downloaded courses too
+    _state["updater"] = updates.Updater(args.log_dir, args.updates_url, courses_installed)
+    coursedir.use_downloads(_state["updater"].dir)
     _state["courses"] = [coursedir.summary(c) for c in coursedir.ids()]
     saved = _state["store"].saved_course()  # picked on the screen; beats --course
     if saved and saved in [c["id"] for c in _state["courses"]]:

@@ -154,7 +154,7 @@ across to keep your accounts and courses.
 The course file holds `golfmap-course.json` (format, id, name, holes, par,
 build date, OSM id, who built it) and the `courses/<id>/` files the cart needs:
 `course.json`, `app/`, `server/` and `data/osm_map.json` (format in
-`tools/coursepack.py`). A downloaded file goes into the repo with:
+`server/coursepack.py`). A downloaded file goes into the repo with:
 
 ```bash
 python tools/import_course.py longshore.zip
@@ -240,6 +240,15 @@ python tools/make_update.py D:\
 
 `pi/update.sh` replaces the whole install, so the course is gone after the
 update. Tashua Knolls (the project root) can't be removed this way.
+
+### Courses over Wi-Fi (in progress)
+
+A cart with internet (Wi-Fi or a phone hotspot) can fetch the courses the
+course admin site assigns it: Settings → **Course updates** shows the cart's
+id; type the pairing code the admin site made for it, then **Check for
+updates**. Downloaded courses go in `/var/lib/golf-map/courses/<id>/` and win
+over the same course installed by USB. The cart needs
+`GOLFMAP_UPDATES_URL` in `golf-map.service`. Design and status: [DELIVERY.md](DELIVERY.md).
 
 ## Scorecard: tees, yards, slope/rating, stroke index (optional)
 

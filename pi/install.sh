@@ -66,6 +66,16 @@ install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
 systemctl daemon-reload
 systemctl enable --now golf-map.service
 
+echo "== Wi-Fi helper (Settings > Wi-Fi on the screen)"
+install -m 0644 "$SRC/pi/wifi_helper.py" "$DEST/wifi_helper.py"
+for u in golf-map-wifi.path golf-map-wifi.service; do
+  install -m 0644 "$SRC/pi/$u" "/etc/systemd/system/$u"
+done
+sync
+systemctl daemon-reload
+systemctl enable --now golf-map-wifi.path
+echo "   golf-map-wifi.path: $(systemctl is-active golf-map-wifi.path)"
+
 echo "== kiosk browser at login for $DESKTOP_USER"
 install -m 0755 "$SRC/pi/kiosk.sh" "$DEST/kiosk.sh"
 # labwc (current Raspberry Pi OS desktop)

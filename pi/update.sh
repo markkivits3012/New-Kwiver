@@ -56,6 +56,16 @@ install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
 sync
 systemctl daemon-reload
 systemctl restart golf-map
+echo "== Wi-Fi helper (Settings > Wi-Fi on the screen)"
+install -m 0644 "$SRC/pi/wifi_helper.py" "$DEST/wifi_helper.py"
+for u in golf-map-wifi.path golf-map-wifi.service; do
+  install -m 0644 "$SRC/pi/$u" "/etc/systemd/system/$u"
+done
+sync
+systemctl daemon-reload
+systemctl enable --now golf-map-wifi.path
+echo "   golf-map-wifi.path: $(systemctl is-active golf-map-wifi.path)"
+
 for i in $(seq 1 15); do
   curl -fs -o /dev/null http://127.0.0.1:8080/api/courses && break
   sleep 1

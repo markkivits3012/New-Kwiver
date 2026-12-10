@@ -222,6 +222,7 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `app/menus.js`, `server/store.py` | Menu, Score and Settings screens; saved course, handicap, tees and rounds (`/var/lib/golf-map/` on the Pi) |
 | `pi/update.sh`, `tools/make_update.py` | Update the Pi from a USB stick, no internet needed |
 | `server/updates.py`, [DELIVERY.md](DELIVERY.md) | Course updates over Wi-Fi from the course admin site (in progress): the cart's id, pairing code, Settings → Course updates |
+| `server/wifi.py`, `pi/wifi_helper.py`, `pi/golf-map-wifi.*` | Settings → Wi-Fi: join a network from the touch screen (a root helper runs nmcli for the sandboxed server; `--mock-wifi` on a PC) |
 | `remote/` | Handheld remote: ESP32-S3 firmware (PlatformIO), [PROTOCOL.md](remote/PROTOCOL.md), flashing and pairing |
 | `bridge/` | Radio bridge: an ESP32 on the Pi's USB that carries the remote's link over ESP-NOW ([README](bridge/README.md)) |
 | `server/remote.py`, `pi/pair-remote.sh` | The Pi's side of the remote: reads the bridge over serial, wired to UART2 or on USB (plus `--mock-remote` over UDP), and the pairing key |

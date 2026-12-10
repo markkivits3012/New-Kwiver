@@ -45,9 +45,21 @@ what's next). Details belong in the docs it links to; keep this short.
   the test cart checking in; the e2e script still passes.
 - Known: after an admin unpairs a cart, the cart still says "Paired" until
   its next check fails with "Pair it first".
-- **Next:** Wi-Fi from the touch screen through a root helper (DELIVERY.md
-  section 5; the service can't run nmcli); hosting the admin site; the
-  Kwiver website's request API.
+- **Wi-Fi from the touch screen** (Dec 10, later; DELIVERY.md section 5):
+  Settings → Wi-Fi (scan, join with a password keyboard, join saved, forget);
+  `server/wifi.py` writes requests to `/run/golf-map` (the service's new
+  `RuntimeDirectory`), root `pi/wifi_helper.py` answers via
+  `golf-map-wifi.path/.service` with nmcli. install.sh and update.sh install
+  and enable them; `golf-map.service` gets `--wifi-dir /run/golf-map`.
+  Tested on the PC only with `--mock-wifi` (a fake nmcli through the real
+  helper code): list, wrong then right password, saved join, forget, bad
+  requests refused, keyboard fits 800x480 (keys 48x46).
+- **Not yet tested on the Pi:** the path unit firing, the helper's sandbox
+  (`RestrictAddressFamilies=AF_UNIX`, `ReadWritePaths=/run/golf-map`), real
+  nmcli output and error texts (wrong-password matching), whether NetworkManager
+  lets root-without-a-session do all this (it should), joining a phone hotspot.
+- **Next:** take the whole thing to the Pi (`update.sh` installs the
+  helper); hosting the admin site; the Kwiver website's request API.
 
 ## Course admin site (builder/), Nov 22 2026
 

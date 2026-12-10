@@ -54,6 +54,10 @@ Course updates from the Kwiver course admin site (see updates.py, DELIVERY.md):
     POST /api/updates/pair       {"code": "123456"}: pair this cart with the code from the site
     POST /api/updates/check      download and install the courses assigned to this cart
     POST /api/updates/restart    reload the course on screen after it was updated
+Wi-Fi (see wifi.py; the root helper pi/wifi_helper.py does the work):
+    GET  /api/wifi               device, network joined, internet, networks in range, busy, last result
+    POST /api/wifi               {"cmd": "scan"} | {"cmd": "connect", "ssid", "password" or null}
+                                 | {"cmd": "forget", "ssid"}
 Route review API (only with --review, on a PC):
     GET  /api/routes             the library (server/routes.json)
     POST /api/routes/review      {"id", "status", "by", "note"}
@@ -75,6 +79,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coursedir  # noqa: E402
 import remote  # noqa: E402
 import updates  # noqa: E402
+import wifi  # noqa: E402
 from store import Store  # noqa: E402
 
 APP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
@@ -90,7 +95,7 @@ _remote = {"link": None}
 _screen = {"hole": None, "t": 0.0, "par": [], "sc": [], "edits": {}}
 SCREEN_STALE_S = 30
 _course = {"id": coursedir.DEFAULT}
-_state = {"store": None, "courses": [], "course": None, "updater": None, "stale": False}  # Store, coursedir.summary() of each installed course, the course showing
+_state = {"store": None, "courses": [], "course": None, "updater": None, "stale": False, "wifi": None}  # Store, coursedir.summary() of each installed course, the course showing
 
 
 def load_course():
@@ -285,6 +290,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, _state["store"].rounds())
         if route == "/api/bag":
             return self._json(200, _state["store"].bag())
+        if route == "/api/wifi":
+            return self._json(200, _state["wifi"].status())
         if route == "/api/updates":
             u = _state["updater"]
             dl = [{"id": k, "name": v.get("name"), "version": v.get("version")} for k, v in sorted(u.downloads().items())]
@@ -322,7 +329,7 @@ class Handler(SimpleHTTPRequestHandler):
                 or (route in ("/api/routes/review", "/api/routes/export") and lib)
                 or route in ("/api/course", "/api/courses/hidden", "/api/player", "/api/round",
                              "/api/round/finish", "/api/rounds/delete", "/api/bag", "/api/screen",
-                             "/api/updates/pair", "/api/updates/check", "/api/updates/restart")):
+                             "/api/updates/pair", "/api/updates/check", "/api/updates/restart", "/api/wifi")):
             return self.send_error(404)
         # Custom header + JSON type: a cross-site form or fetch can't send these
         # without a CORS preflight, which this server never approves.
@@ -358,6 +365,8 @@ class Handler(SimpleHTTPRequestHandler):
             ok, msg = store.save_bag(body)
         elif route == "/api/screen":
             ok, msg = set_screen(body)
+        elif route == "/api/wifi":
+            ok, msg = _state["wifi"].request(body)
         elif route == "/api/updates/pair":
             ok, msg = _state["updater"].pair(body.get("code"))
         elif route == "/api/updates/check":
@@ -524,8 +533,14 @@ def main():
                     help="where the trolley command audit log goes")
     ap.add_argument("--updates-url", default=os.environ.get("GOLFMAP_UPDATES_URL"),
                     help="the Kwiver course admin site carts get courses from (e.g. https://admin.example.com)")
+    ap.add_argument("--wifi-dir", help="where Wi-Fi requests go for pi/wifi_helper.py (default <log-dir>/wifi;"
+                                       " /run/golf-map on the Pi)")
+    ap.add_argument("--mock-wifi", action="store_true", help="answer Wi-Fi requests with a pretend NetworkManager (PC)")
     coursedir.add_arg(ap)
     args = ap.parse_args()
+    _state["wifi"] = wifi.Wifi(args.wifi_dir or os.path.join(args.log_dir, "wifi"))
+    if args.mock_wifi:
+        wifi.start_mock(_state["wifi"].dir)
     _state["store"] = Store(args.log_dir)
     # before the course list: it reads downloaded courses too
     _state["updater"] = updates.Updater(args.log_dir, args.updates_url, courses_installed)
@@ -562,7 +577,7 @@ def main():
     start_remote(args)
     print(f"Serving {os.path.abspath(APP_DIR)} [{load_course()['name']}] on http://{args.bind}:{args.port}"
           f" ({'SIM' if args.sim else 'gpsd'}{', mock trolley' if args.mock_trolley else ''}"
-          f"{', mock remote' if args.mock_remote else ''}{', route review' if args.review else ''})")
+          f"{', mock remote' if args.mock_remote else ''}{', mock Wi-Fi' if args.mock_wifi else ''}{', route review' if args.review else ''})")
     for attempt in range(20):  # after a course switch the old process may still hold the port
         try:
             server = ThreadingHTTPServer((args.bind, args.port), Handler)

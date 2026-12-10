@@ -104,20 +104,30 @@ Decided (Dec 10 2026):
 
 ## 5. Wi-Fi from the touch screen
 
-- The service can't run `nmcli` (sandboxed: no D-Bus, `AF_UNIX` not allowed,
-  no privileges), and shouldn't. A small root helper does it:
-  `golf-map-wifi.path` watches `/var/lib/golf-map/wifi/request.json`; when the
-  server writes a request (`scan`, `connect {ssid, password}`, `forget`,
-  `status`), `golf-map-wifi.service` (root oneshot, `pi/wifi-helper.sh` or a
-  short Python script) runs `nmcli` and writes `wifi/status.json`
-  (networks seen, the one connected, the last error). Passwords go into
-  NetworkManager's own profile store, not the state folder; the request file
-  is deleted once read.
-- Settings → **Wi-Fi**: networks found (signal bars, lock), tap one, type the
-  password with the on-screen keyboard (the one My Bag already uses), Connect.
-  Saved networks reconnect by themselves; a phone hotspot is just another
-  network.
+- The map service can't run `nmcli` (sandboxed: no D-Bus, no `AF_UNIX`, no
+  privileges), and shouldn't. A small root helper does it:
+  `golf-map-wifi.path` watches `/run/golf-map/wifi-request.json`; when the
+  server (`server/wifi.py`) writes a request (`scan`, `connect {ssid,
+  password}`, `forget {ssid}`), `golf-map-wifi.service` runs
+  `pi/wifi_helper.py` (installed as `/opt/tashua-golf-map/wifi_helper.py`),
+  which deletes the request at once, checks it (known command, SSID 1-32
+  bytes not starting with `-`, WPA password 8-63 characters), runs `nmcli`
+  with an argument list (no shell) and writes `wifi-status.json`: the device,
+  the network joined, internet (`nmcli networking connectivity check`), the
+  networks in range (strongest per name, saved, active). No passwords in it.
+- `/run/golf-map` is the map service's `RuntimeDirectory` (in memory), so a
+  typed password never reaches the SD card; it goes into NetworkManager's own
+  profile store. A wrong password's profile is deleted again.
+- Settings → **Wi-Fi**: networks in range (signal bars, lock, Saved /
+  Connected), Scan; tap one: Join (open or saved), Forget, New password, or
+  the password keyboard (letters with one-letter Shift, symbols, Show/Hide).
+  Course updates shows which network the cart is on. Saved networks rejoin by
+  themselves (NetworkManager).
 - Endpoints: `GET /api/wifi`, `POST /api/wifi {"cmd": "scan"|"connect"|"forget", ...}`.
+  No answer from the helper in 25 s: "The Wi-Fi helper isn't answering".
+- PC: `--mock-wifi` answers with a pretend NetworkManager (`FakeNmcli` in
+  `server/wifi.py`, run through the real helper's code): "Home Wi-Fi" takes
+  `golfcart1`, "Phone" is saved.
 
 ## First slice (built on this branch, tested on the PC)
 
@@ -133,6 +143,7 @@ Decided (Dec 10 2026):
   that fsyncs every file and folder.
 
 - Admin site Carts page and the Manage tab's Publish panel (Dec 10).
+- Wi-Fi from the touch screen (section 5, Dec 10).
 
-Next: Wi-Fi from the touch screen (section 5); hosting the admin site with
-HTTPS; the Kwiver website's request API.
+Next: try it all on the Pi; hosting the admin site with HTTPS; the Kwiver
+website's request API.

@@ -255,6 +255,18 @@ svg { display: block; }
 .updmsg.bad { color: var(--red); }
 .bar { height: 14px; border-radius: 7px; background: var(--bg); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
+/* wi-fi */
+.wifistat { flex: 0 0 300px; }
+.wifinet { display: grid; grid-template-columns: 34px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; }
+.wifinet .bars { grid-row: 1 / 3; }
+.wifinet .itemname, .wifinet .itemsub { grid-column: 2; }
+.wifinet .tag { grid-column: 3; grid-row: 1 / 3; position: static; }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 22px; }
+.bars i { width: 7px; border-radius: 2px; background: var(--line); }
+.bars i.b0 { height: 8px; } .bars i.b1 { height: 15px; } .bars i.b2 { height: 22px; }
+.bars i.on { background: var(--accent); }
+.pwbuf { font-family: ui-monospace, monospace; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kbdrow .tbtn.wide2 { flex: 0 0 90px; font-size: 15px; }
 
 /* modal, keypad, banner, toast */
 #modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }

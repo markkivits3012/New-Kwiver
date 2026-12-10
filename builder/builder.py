@@ -8,6 +8,7 @@ out as course files (.zip) or copy into the repo's courses/.
     python3 builder.py --hosted --work /var/lib/kwiver-admin
                                            # on the internet, behind Caddy (HTTPS): see HOSTING.md
     python3 builder.py --work ... --add-user NAME    # make an account or reset its password
+    python3 builder.py --work ... --new-site-key     # the Kwiver website's API key (replaces the old one)
 
 Needs what tools/build_all.py needs: internet and Pillow. Everything it keeps
 goes in builder/work/ (gitignored): users.json, courses/<id>/ (the library:
@@ -51,6 +52,16 @@ API (JSON; POSTs need the header X-Trolley-Client: 1, like the cart server):
     POST /api/carts/code             {"owner", "courses": [id]}   a one-time pairing code (a day)
     POST /api/carts/<cart>/assign    {"courses": [id], "owner"}
     POST /api/carts/<cart>/unpair
+    POST /api/requests/<req>/approve {"courses": [id]}   assign them, or make the owner's pairing code
+    POST /api/requests/<req>/decline {"answer"}
+Kwiver website API (server to server; Authorization: Kwiver-Site <key> from --new-site-key;
+POSTs need X-Trolley-Client: 1; the website keeps its own accounts and sends their ids):
+    GET  /api/site/courses                       published courses owners can ask for
+    GET  /api/site/carts?account=                that account's paired carts and their courses
+    GET  /api/site/requests?account=             that account's requests, newest first
+    GET  /api/site/requests/<req>?account=
+    POST /api/site/requests  {"account", "owner", "cart"?, "courses"?: [id], "wish"?, "note"?}
+    POST /api/site/requests/<req>/cancel {"account"}   only while it's waiting
 Cart API (no session; carts send Authorization: Kwiver-Cart <cart id> <secret>; DELIVERY.md):
     POST /api/cart/pair              {"cart", "secret", "code"}   no Authorization needed
     GET  /api/cart/updates?have=id:sha256,...   the published courses assigned to the cart
@@ -817,8 +828,14 @@ def pair_cart(addr, body):
         _carts["carts"][cart] = {**(old or {}), "secret_hash": h, "owner": c["owner"], "courses": c["courses"],
                                  "paired": stamp(), "paired_by": c["by"], "last_seen": stamp(), "last_addr": addr,
                                  "installed": (old or {}).get("installed", {})}
+        if c.get("account"):
+            _carts["carts"][cart]["account"] = c["account"]
         del _carts["codes"][code]
         save_carts()
+        r = _requests.get(c.get("request"))
+        if r and r["status"] == "code":
+            r.update(status="paired", cart=cart, paired=stamp())
+            save_requests()
     return True, {"owner": c["owner"]}
 
 
@@ -878,12 +895,190 @@ def unpair_cart(user, cart):
 def carts_view():
     """For the Carts page: carts (never their secrets), open codes, published packages."""
     now = time.time()
-    carts = [{"id": k, **{f: v.get(f) for f in ("owner", "courses", "paired", "last_seen", "installed")}}
+    carts = [{"id": k, **{f: v.get(f) for f in ("owner", "account", "courses", "paired", "last_seen", "installed")}}
              for k, v in sorted(_carts["carts"].items())]
-    codes = [{"code": k, **{f: v[f] for f in ("owner", "courses", "by", "made", "expires")}}
+    codes = [{"code": k, **{f: v.get(f) for f in ("owner", "courses", "by", "made", "expires", "request")}}
              for k, v in _carts["codes"].items() if v["expires"] > now]
     pub = {cid: published(cid) for cid in lib_ids()}
-    return {"carts": carts, "codes": codes, "published": {k: v for k, v in pub.items() if v}}
+    reqs = sorted(_requests.values(), key=lambda r: r["made"], reverse=True)
+    waiting = [req_public(r, True) for r in reqs if req_status(r) in ("new", "code expired")]
+    answered = [req_public(r, True) for r in reqs if req_status(r) not in ("new", "code expired")][:30]
+    return {"carts": carts, "codes": codes, "published": {k: v for k, v in pub.items() if v},
+            "requests": waiting + answered, "site_key": bool(_site.get("key_hash"))}
+
+
+# --- Kwiver website: owners ask for courses (DELIVERY.md) -------------------
+# The website has its own accounts; it sends an account id with each call and
+# sees only that account's requests and carts. A request names a paired cart
+# (courses get added to it) or none (a new cart: approving makes a pairing code
+# the website shows the owner). Kwiver approves or declines on the Carts page.
+
+ACCOUNT_RE = r"[A-Za-z0-9_.@+-]{1,64}"
+REQ_RE = r"r[0-9a-f]{10}"
+REQUEST_CODE_S = 7 * 24 * 3600   # an owner's code from a request lasts a week
+MAX_OPEN = 10                     # waiting requests per account
+MAX_REQUESTS = 5000
+_requests = {}                    # work/requests.json: id -> request
+_site = {}                        # work/site.json: {"key_hash", "made"}
+
+
+def save_requests():
+    write_json(work("requests.json"), _requests)
+
+
+def new_site_key():
+    """--new-site-key: printed once; the site keeps only its hash. The running site
+    reads site.json at start: restart it afterwards."""
+    key = secrets.token_urlsafe(32)
+    write_json(work("site.json"), {"key_hash": hashlib.sha256(key.encode()).hexdigest(), "made": stamp()})
+    print(f"Kwiver website key (shown only now; the old one stops working):\n\n    {key}\n\n"
+          "The website sends it as:  Authorization: Kwiver-Site <key>\n"
+          "Restart the admin site to use it (sudo systemctl restart kwiver-admin).")
+
+
+def site_auth(header):
+    parts = (header or "").split(" ")
+    if len(parts) != 2 or parts[0] != "Kwiver-Site" or not _site.get("key_hash"):
+        return False
+    return hmac.compare_digest(_site["key_hash"], hashlib.sha256(parts[1].encode()).hexdigest())
+
+
+def _text(v, most):
+    return isinstance(v, str) and len(v.strip()) <= most and all(c.isprintable() for c in v)
+
+
+def req_status(r):
+    """What the owner is told: waiting, ready (courses on their cart's list),
+    code (type it on the new cart), code expired, paired, declined, cancelled."""
+    if r["status"] == "code" and r.get("code_expires", 0) < time.time():
+        return "code expired"
+    return r["status"]
+
+
+def req_public(r, admin=False):
+    out = {k: r.get(k) for k in ("id", "account", "owner", "cart", "courses", "wish", "note", "made",
+                                 "answer", "done")}
+    out["status"] = req_status(r)
+    out["course_names"] = {c: (published(c) or {}).get("name") or c for c in r.get("courses") or []}
+    if r["status"] == "code":
+        out.update(code=r["code"], code_expires=r["code_expires"])
+    if admin:
+        out["done_by"] = r.get("done_by")
+    return out
+
+
+def site_courses():
+    return [{k: p[k] for k in ("id", "name", "holes", "par", "version")}
+            for p in (published(c) for c in lib_ids()) if p]
+
+
+def site_carts(account):
+    out = []
+    for cid, c in sorted(_carts["carts"].items()):
+        if c.get("account") != account:
+            continue
+        courses = []
+        for course in c["courses"]:
+            p = published(course)
+            have = (c.get("installed") or {}).get(course)
+            state = ("not ready" if not p else "on the cart" if have == p["sha256"]
+                     else "update waiting" if have else "waiting to download")
+            courses.append({"id": course, "name": (p or {}).get("name") or course, "state": state})
+        out.append({"cart": cid, "owner": c["owner"], "last_seen": c.get("last_seen"), "courses": courses})
+    return out
+
+
+def site_new_request(body):
+    account, owner, cart = body.get("account"), body.get("owner"), body.get("cart")
+    courses, wish, note = body.get("courses") or [], body.get("wish") or "", body.get("note") or ""
+    if not (isinstance(account, str) and re.fullmatch(ACCOUNT_RE, account)):
+        return False, "account: 1-64 letters, digits, . _ @ + -"
+    if not _owner(owner):
+        return False, "owner: a name, up to 60 characters"
+    if cart is not None and not (isinstance(cart, str) and _carts["carts"].get(cart, {}).get("account") == account):
+        return False, "that cart isn't paired to this account"
+    pub = {c["id"] for c in site_courses()}
+    if not (isinstance(courses, list) and len(courses) <= MAX_ASSIGNED
+            and all(isinstance(c, str) and c in pub for c in courses)):
+        return False, "courses: ids from /api/site/courses"
+    if not (_text(wish, 200) and _text(note, 500)):
+        return False, "wish: up to 200 characters, note: up to 500"
+    if not courses and not wish.strip():
+        return False, "ask for a course: pick one (courses) or describe it (wish)"
+    with _lock:
+        if sum(1 for r in _requests.values() if r["account"] == account and r["status"] == "new") >= MAX_OPEN:
+            return False, f"this account already has {MAX_OPEN} requests waiting"
+        if len(_requests) >= MAX_REQUESTS:
+            return False, "too many requests; ask Kwiver"
+        rid = "r" + secrets.token_hex(5)
+        _requests[rid] = {"id": rid, "account": account, "owner": owner.strip(), "cart": cart,
+                          "courses": sorted(set(courses)), "wish": wish.strip(), "note": note.strip(),
+                          "made": stamp(), "status": "new"}
+        save_requests()
+        return True, req_public(_requests[rid])
+
+
+def site_cancel(rid, account):
+    with _lock:
+        r = _requests.get(rid)
+        if not r or r["account"] != account:
+            return False, "no such request"
+        if r["status"] != "new":
+            return False, "Kwiver has already answered it"
+        r.update(status="cancelled", done=stamp())
+        save_requests()
+        return True, req_public(r)
+
+
+def approve_request(user, rid, courses):
+    """Courses go on the named cart's list (it downloads them at its next check),
+    or into a week-long pairing code for a new cart. Again on an expired code
+    makes a new one."""
+    courses = _assigned(courses)
+    if not courses:
+        return False, "pick the courses to give (build and publish a wished-for one first)"
+    missing = [c for c in courses if not published(c)]
+    if missing:
+        return False, "publish first: " + ", ".join(missing)
+    now = time.time()
+    with _lock:
+        r = _requests.get(rid)
+        if not r or req_status(r) not in ("new", "code expired"):
+            return False, "this request is already answered"
+        cart = _carts["carts"].get(r["cart"]) if r.get("cart") else None
+        if r.get("cart") and not cart:
+            return False, "the owner's cart was unpaired; decline and ask them to send a new request"
+        if cart:
+            if len(set(cart["courses"]) | set(courses)) > MAX_ASSIGNED:
+                return False, f"a cart can have at most {MAX_ASSIGNED} courses"
+            cart["courses"] = sorted(set(cart["courses"]) | set(courses))
+            cart.update(changed=stamp(), changed_by=user)
+            save_carts()
+            r.update(status="ready", courses=courses, done=stamp(), done_by=user)
+        else:
+            _carts["codes"].pop(r.get("code"), None)
+            code = f"{secrets.randbelow(10**6):06d}"
+            while code in _carts["codes"]:
+                code = f"{secrets.randbelow(10**6):06d}"
+            _carts["codes"][code] = {"owner": r["owner"], "courses": courses, "by": user, "made": stamp(),
+                                     "expires": now + REQUEST_CODE_S, "account": r["account"], "request": rid}
+            save_carts()
+            r.update(status="code", courses=courses, code=code, code_expires=now + REQUEST_CODE_S,
+                     done=stamp(), done_by=user)
+        save_requests()
+        return True, carts_view()
+
+
+def decline_request(user, rid, answer):
+    if not (_text(answer or "", 300) and (answer or "").strip()):
+        return False, "say why, up to 300 characters (the owner sees it)"
+    with _lock:
+        r = _requests.get(rid)
+        if not r or r["status"] != "new":
+            return False, "this request is already answered"
+        r.update(status="declined", answer=answer.strip(), done=stamp(), done_by=user)
+        save_requests()
+        return True, carts_view()
 
 
 # --- builds ---------------------------------------------------------------
@@ -1159,6 +1354,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"user": self._user(), "register": _cfg["register"]})
         if route.startswith("/api/cart/"):
             return self._cart_get(route, url)
+        if route.startswith("/api/site/"):
+            return self._site_get(route, url)
         user = self._user()
         if not user:
             return self._json(401, {"ok": False, "msg": "sign in first"})
@@ -1216,6 +1413,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(work("published", f"{m.group(1)}.zip"), "application/zip")
         return self._json(404, {"ok": False, "msg": "That course isn't assigned to this cart."})
 
+    def _site_get(self, route, url):
+        if not site_auth(self.headers.get("Authorization")):
+            time.sleep(0.5)
+            return self._json(401, {"ok": False, "msg": "bad or missing site key"})
+        if route == "/api/site/courses":
+            return self._reply(True, site_courses())
+        account = parse_qs(url.query).get("account", [""])[0]
+        if not re.fullmatch(ACCOUNT_RE, account):
+            return self._json(400, {"ok": False, "msg": "account= is needed"})
+        if route == "/api/site/carts":
+            return self._reply(True, site_carts(account))
+        if route == "/api/site/requests":
+            mine = [r for r in _requests.values() if r["account"] == account]
+            return self._reply(True, [req_public(r) for r in sorted(mine, key=lambda r: r["made"], reverse=True)])
+        m = re.fullmatch(rf"/api/site/requests/({REQ_RE})", route)
+        r = _requests.get(m.group(1)) if m else None
+        if r and r["account"] == account:
+            return self._reply(True, req_public(r))
+        return self._json(404, {"ok": False, "msg": "no such request"})
+
     def _body(self, limit):
         n = int(self.headers.get("Content-Length", "0"))
         if not 0 <= n <= limit:
@@ -1248,6 +1465,16 @@ class Handler(BaseHTTPRequestHandler):
         cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}" + ("; Secure" if _cfg["hosted"] else "")
         if route == "/api/cart/pair":
             return self._reply(*pair_cart(self._addr(), body))
+        if route.startswith("/api/site/"):
+            if not site_auth(self.headers.get("Authorization")):
+                time.sleep(0.5)
+                return self._json(401, {"ok": False, "msg": "bad or missing site key"})
+            if route == "/api/site/requests":
+                return self._reply(*site_new_request(body))
+            m = re.fullmatch(rf"/api/site/requests/({REQ_RE})/cancel", route)
+            if m:
+                return self._reply(*site_cancel(m.group(1), body.get("account")))
+            return self.send_error(404)
         if route == "/api/register":
             ok, msg = register(body.get("user"), body.get("password"))
             extra = [("Set-Cookie", cookie.format(new_session(msg), SESSION_S))] if ok else []
@@ -1287,6 +1514,11 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     os.remove(tmp)
             return self._reply(*import_repo(user, body.get("repo")))
+        m = re.fullmatch(rf"/api/requests/({REQ_RE})/(approve|decline)", route)
+        if m:
+            if m.group(2) == "approve":
+                return self._reply(*approve_request(user, m.group(1), body.get("courses")))
+            return self._reply(*decline_request(user, m.group(1), body.get("answer")))
         if route == "/api/carts/code":
             return self._reply(*new_pair_code(user, body.get("owner"), body.get("courses")))
         m = re.fullmatch(rf"/api/carts/({CART_RE})/(assign|unpair)", route)
@@ -1349,13 +1581,18 @@ def main():
                     help="on the internet behind Caddy (HTTPS): no registration (use --add-user), secure cookies,"
                          " client addresses from X-Forwarded-For, no copying into a repo")
     ap.add_argument("--add-user", metavar="NAME", help="make an account (or set a new password) and exit")
+    ap.add_argument("--new-site-key", action="store_true", help="make the Kwiver website's API key and exit")
     args = ap.parse_args()
     _cfg.update(work=os.path.abspath(args.work), register=not (args.no_register or args.hosted), hosted=args.hosted)
     os.makedirs(lib(), exist_ok=True)
     _users.update(read_json(work("users.json"), {}) or {})
     if args.add_user:
         return add_user(args.add_user)
+    if args.new_site_key:
+        return new_site_key()
     _carts.update(read_json(work("carts.json"), {}) or {})
+    _requests.update(read_json(work("requests.json"), {}) or {})
+    _site.update(read_json(work("site.json"), {}) or {})
     if not _users:
         print(f"no accounts in {work('users.json')}: "
               + ("register on the page" if _cfg["register"] else "make one with --add-user NAME"))

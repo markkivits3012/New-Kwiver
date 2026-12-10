@@ -81,6 +81,19 @@ sudo bash tashua-golf-map/pi/set-update-server.sh https://admin.example.com
 Then on the cart: Settings › Wi-Fi to get online, Settings › Updates › Pair
 with a code from the site's Carts page, Check for updates.
 
+## 5. The Kwiver website's key
+
+The Kwiver website asks for courses through the admin site's API
+([DELIVERY.md](DELIVERY.md) section 6). Make its key on the server, give it to
+whoever runs the website (it's shown only once), and restart:
+
+```bash
+sudo -u kwiveradmin python3 /opt/kwiver-admin/builder/builder.py --work /var/lib/kwiver-admin --new-site-key
+sudo systemctl restart kwiver-admin
+```
+
+Running it again makes a new key and the old one stops working.
+
 ## Updating the site
 
 Copy in a newer repo (step 1) and run `setup-admin.sh` again: it swaps the code

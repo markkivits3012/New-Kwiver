@@ -329,7 +329,7 @@ const jobRow = (j) => {
 // course as it is now, so edits in progress never reach a cart.
 const when = (s) => (s ? String(s).replace("T", " ").slice(0, 16) : "—");
 const changedSince = (c, p) => p && c.meta && c.meta.updated && c.meta.updated > when(p.version);
-const until = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const until = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const cartsPage = async () => {
   const [v, courses] = await Promise.all([api("/api/carts"), api("/api/courses")]);
@@ -348,7 +348,7 @@ const cartsPage = async () => {
     return have === p.sha256 ? ["good", "up to date"] : ["warn", "update waiting"];
   };
   const cartRow = (c) => `<li class="cart" data-cart="${esc(c.id)}">
-      <div class="grow"><div><code class="cartid">${esc(c.id)}</code> <b>${esc(c.owner)}</b></div>
+      <div class="grow"><div><code class="cartid">${esc(c.id)}</code> <b>${esc(c.owner)}</b>${c.account ? ` <span class="muted small">${esc(c.account)}</span>` : ""}</div>
         <div class="muted small">Paired ${esc(when(c.paired))} · last checked ${esc(when(c.last_seen))}</div>
         <ul class="assigned">${(c.courses || []).map((id) => { const [k, t] = state(c, id);
           return `<li>${esc(name(id))} <span class="small ${k}">${t}</span></li>`; }).join("")
@@ -356,6 +356,29 @@ const cartsPage = async () => {
       <div class="row"><button class="quiet small" data-edit>Edit</button><button class="del small" data-unpair>Unpair</button></div>
     </li>`;
   const published = courses.filter((c) => pub[c.id]).length;
+  // requests from the Kwiver website: an owner asks for courses for their cart, or for a new one
+  const reqs = v.requests || [];
+  const waiting = reqs.filter((r) => r.status === "new" || r.status === "code expired");
+  const reqState = (r) => ({
+    ready: ["good", "Done: on the cart's list, it downloads them at its next check"],
+    code: ["good", `Done: pairing code ${r.code}, shown to the owner on the website, until ${until(r.code_expires)}`],
+    paired: ["good", `Done: cart ${r.cart} paired`],
+    declined: ["muted", `Declined: ${r.answer}`],
+    cancelled: ["muted", "Cancelled by the owner"],
+    "code expired": ["warn", `Code ${r.code} expired unused: approve again for a new one`],
+  }[r.status] || ["warn", "Waiting"]);
+  const reqRow = (r) => { const [k, t] = reqState(r), open = r.status === "new" || r.status === "code expired";
+    return `<li class="req" data-req="${esc(r.id)}"><div class="grow">
+      <div><b>${esc(r.owner)}</b> <span class="muted small">${esc(r.account)} · ${esc(when(r.made))}</span></div>
+      <div class="small">For ${r.cart ? `cart <code class="cartid">${esc(r.cart)}</code>` : `<b>a new cart</b>${open ? " (approving makes its pairing code)" : ""}`}</div>
+      ${r.courses.length ? `<div class="small">Asks for: ${r.courses.map((id) => esc(r.course_names[id] || name(id))).join(", ")}</div>` : ""}
+      ${r.wish ? `<div class="small">Wishes for: <b>${esc(r.wish)}</b>${open ? ' <span class="muted">(build and publish it, then tick it below)</span>' : ""}</div>` : ""}
+      ${r.note ? `<div class="small muted">“${esc(r.note)}”</div>` : ""}
+      ${open ? `<p class="muted small">Courses to give${r.cart ? " (added to the cart's list)" : ""}:</p>${picker(r.courses, "req")}
+        <div class="row"><button class="primary small" data-approve>Approve</button><button class="del small" data-decline>Decline</button></div>`
+        : `<div class="small ${k}">${esc(t)}${r.done_by ? ` · by ${esc(r.done_by)}` : ""}</div>`}
+      ${r.status === "code expired" ? `<div class="small warn">${esc(t)}</div>` : ""}
+    </div></li>`; };
   main.replaceChildren(h(`
     <div class="pagehead"><div><h1>Carts</h1>
       <p class="muted">Carts paired with Kwiver, the courses each one gets, and which courses are published for carts.
@@ -364,7 +387,14 @@ const cartsPage = async () => {
       <div class="stat"><b>${v.carts.length}</b><span>carts paired</span></div>
       <div class="stat"><b>${v.codes.length}</b><span>pairing codes open</span></div>
       <div class="stat"><b>${published} / ${courses.length}</b><span>courses published</span></div>
+      <div class="stat"><b>${waiting.length}</b><span>requests waiting</span></div>
     </div>
+    <section class="panel">
+      <h2>Requests from the Kwiver website</h2>
+      <p class="muted small">Owners ask for courses on the Kwiver website. Approving adds them to the owner's cart, or for a new cart
+        makes a pairing code (a week) that the website shows them.${v.site_key ? "" : ' <span class="warn">The website has no key yet: on the server, <code>builder.py --work … --new-site-key</code> (HOSTING.md).</span>'}</p>
+      <ul class="list" id="reqList">${reqs.map(reqRow).join("") || '<li class="muted small">No requests yet.</li>'}</ul>
+    </section>
     <div class="cols">
       <div>
         <section class="panel">
@@ -394,7 +424,7 @@ const cartsPage = async () => {
         <section class="panel">
           <h2>Open pairing codes</h2>
           <ul class="list">${v.codes.map((c) => `<li><div class="grow"><code class="code">${esc(c.code)}</code> <b>${esc(c.owner)}</b>
-              <div class="muted small">${c.courses.map(name).map(esc).join(", ") || "No courses"} · until ${esc(until(c.expires))} · by ${esc(c.by)}</div></div></li>`).join("")
+              <div class="muted small">${c.courses.map(name).map(esc).join(", ") || "No courses"} · until ${esc(until(c.expires))} · by ${esc(c.by)}${c.request ? " · from a website request" : ""}</div></div></li>`).join("")
             || '<li class="muted small">None.</li>'}</ul>
         </section>
       </div>
@@ -416,6 +446,25 @@ const cartsPage = async () => {
     toast(`${r.msg.name} published`);
     render();
   }));
+  main.querySelectorAll("li.req").forEach((li) => {
+    const r = reqs.find((x) => x.id === li.dataset.req);
+    const ok = li.querySelector("[data-approve]");
+    if (!ok) return;
+    ok.addEventListener("click", async () => {
+      const res = await api(`/api/requests/${r.id}/approve`, { courses: picked(li, "req") });
+      if (!res.ok) return toast(res.msg, true);
+      toast(r.cart ? `Added to ${r.cart}: it gets them at its next check` : "Pairing code made: the owner sees it on the website");
+      render();
+    });
+    li.querySelector("[data-decline]").addEventListener("click", async () => {
+      const answer = prompt(`Decline ${r.owner}'s request? Say why (the owner sees this):`);
+      if (answer === null) return;
+      const res = await api(`/api/requests/${r.id}/decline`, { answer });
+      if (!res.ok) return toast(res.msg, true);
+      toast("Declined");
+      render();
+    });
+  });
   main.querySelectorAll("li.cart").forEach((li) => {
     const c = v.carts.find((x) => x.id === li.dataset.cart);
     li.querySelector("[data-unpair]").addEventListener("click", async () => {

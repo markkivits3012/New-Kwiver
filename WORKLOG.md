@@ -18,7 +18,8 @@ what's next). Details belong in the docs it links to; keep this short.
   library up, add an account; package to the Pi and
   `set-update-server.sh https://<subdomain>`; pair the cart and download a
   course over the hotspot. Also: a wrong Wi-Fi password once on the Pi.
-- **Later:** the Kwiver website's request API (owners ask for courses).
+- **Website request API:** built on the admin site (uncommitted), see below.
+- **Later:** the Kwiver website itself (owner accounts, pages that call the API).
 
 ## Course delivery over Wi-Fi (merged into `main`), Dec 10 2026
 
@@ -117,10 +118,24 @@ what's next). Details belong in the docs it links to; keep this short.
   under the service's sandbox.
 - Next: rent the VPS, point the subdomain at it, follow HOSTING.md.
 
+### Kwiver website request API (Dec 10, uncommitted)
+
+- The admin site has the API the separate Kwiver website calls (server to
+  server, `Kwiver-Site` key from `--new-site-key`): published courses, make /
+  list / cancel an owner's requests, the owner's carts. Requests name a paired
+  cart (approve adds the courses) or a new cart (approve makes a week-long
+  pairing code the website shows; pairing marks the request "paired" and ties
+  the cart to the account). Carts page: *Requests from the Kwiver website*,
+  Approve (pick courses) / Decline (reason). Spec: DELIVERY.md section 6;
+  key: HOSTING.md step 5.
+- Tested on the PC: 31 API checks (key, isolation between accounts, limits,
+  approve to code, pair, approve to a paired cart, decline, cancel, restart)
+  and the Carts page in the browser (approve from the page, answered
+  requests, codes). Not tested: a real website calling it, over HTTPS.
+
 ### Later
 
-- The Kwiver website's request API (owner asks for a course, gets the
-  pairing code).
+- The Kwiver website itself: owner accounts and the pages that call this API.
 
 ## Course admin site (builder/), Nov 22 2026
 

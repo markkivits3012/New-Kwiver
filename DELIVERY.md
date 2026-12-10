@@ -53,9 +53,8 @@ Decided (Dec 10 2026):
   (owner + courses), Edit a cart's owner and courses, Unpair. Each course's
   Manage tab has a Publish panel too. The cart reports what it has at each
   check and again after installing, which is where "up to date" comes from.
-- Later, the Kwiver website asks for courses on the owner's behalf
-  (e.g. `POST /api/site/requests` with a site key) and shows the owner the
-  pairing code; until then the Kwiver team does both on the admin site.
+- The **Kwiver website** asks for courses on the owner's behalf (section 6);
+  the Kwiver team can still make codes and assign courses by hand.
 
 ## 3. Packages and the download API
 
@@ -128,6 +127,40 @@ Decided (Dec 10 2026):
 - PC: `--mock-wifi` answers with a pretend NetworkManager (`FakeNmcli` in
   `server/wifi.py`, run through the real helper's code): "Home Wi-Fi" takes
   `golfcart1`, "Phone" is saved.
+
+## 6. Requests from the Kwiver website
+
+The website (separate, its own owner accounts) talks to the admin site server
+to server: `Authorization: Kwiver-Site <key>`, POSTs with
+`X-Trolley-Client: 1` and JSON. The key comes from
+`builder.py --work <dir> --new-site-key` (printed once; the site keeps its
+SHA-256 in `site.json`; making a new one replaces the old; restart after).
+Every call names the website's `account` id, and sees only that account's
+requests and carts; the website must only send the signed-in owner's own id.
+
+- `GET /api/site/courses` → published courses `[{id, name, holes, par, version}]`.
+- `POST /api/site/requests {"account", "owner", "cart"?, "courses"?, "wish"?, "note"?}`
+  → the request. `cart` is one of the account's paired carts (courses are
+  added to it) or left out (a new cart). `courses` are ids from the list
+  above; `wish` (≤ 200) describes a course not there yet; `note` ≤ 500. At
+  most 10 waiting per account.
+- `GET /api/site/requests?account=` (newest first), `GET /api/site/requests/<id>?account=`.
+- `POST /api/site/requests/<id>/cancel {"account"}`, while it's waiting.
+- `GET /api/site/carts?account=` → `[{cart, owner, last_seen, courses: [{id, name, state}]}]`,
+  state: on the cart / update waiting / waiting to download / not ready.
+
+A request's `status`: `new` (waiting for Kwiver), `ready` (added to the cart's
+list; it downloads them at its next check), `code` (with `code` and
+`code_expires`: show the owner the 6-digit code to type on the new cart; a
+week), `code expired`, `paired` (with `cart`), `declined` (with `answer`, for
+the owner), `cancelled`. Stored in `requests.json`; a code from a request
+carries the account, so the cart it pairs is that account's.
+
+On the admin site's **Carts** page, *Requests from the Kwiver website* lists
+them, waiting ones first. Approve with the courses to give (published ones;
+for a wish, build and publish the course first) or Decline with a reason.
+Approving an expired code makes a new one. (`POST /api/requests/<id>/approve
+{"courses"}`, `/decline {"answer"}`, admin sign-in.)
 
 ## First slice (built on this branch, tested on the PC)
 

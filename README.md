@@ -214,13 +214,15 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `BUILDING.md` | Short guide: add a course, build the package, install, pick the course, fix touch |
 | `courses/whitney/` | Whitney Farms: the same files as Tashua's, for `--course whitney` |
 | `tools/new_course.py`, `tools/build_all.py` | Start a course from OSM; build all its data in one go |
-| `builder/`, `tools/import_course.py`, `tools/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
+| `builder/`, `tools/import_course.py`, `server/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
 | `app/touchtest.html`, `pi/set-touch.sh` | Touch calibration page and the script that applies it |
 | `pi/set-course.sh` | Picks the course the Pi shows |
 | `pi/gpio-serial.sh` | GPS and radio bridge on the GPIO header instead of USB (the USB 3 ports' noise drowns the GPS): GPS on UART5 (pins 32/33/34, `/dev/gps-uart` for gpsd, at 115200 baud; another speed: `sudo GPS_BAUD=9600 bash pi/gpio-serial.sh`), bridge on UART2 (pins 27/28/30, `/dev/golfmap-bridge`) |
 | `tools/make_test_course.py` | Builds a made-up test course from `courses/<id>/course-def.json` |
 | `app/menus.js`, `server/store.py` | Menu, Score and Settings screens; saved course, handicap, tees and rounds (`/var/lib/golf-map/` on the Pi) |
 | `pi/update.sh`, `tools/make_update.py` | Update the Pi from a USB stick, no internet needed |
+| `server/updates.py`, [DELIVERY.md](DELIVERY.md) | Course updates over Wi-Fi from the course admin site (in progress): the cart's id, pairing code, Settings → Course updates |
+| `server/wifi.py`, `pi/wifi_helper.py`, `pi/golf-map-wifi.*` | Settings → Wi-Fi: join a network from the touch screen (a root helper runs nmcli for the sandboxed server; `--mock-wifi` on a PC) |
 | `remote/` | Handheld remote: ESP32-S3 firmware (PlatformIO), [PROTOCOL.md](remote/PROTOCOL.md), flashing and pairing |
 | `bridge/` | Radio bridge: an ESP32 on the Pi's USB that carries the remote's link over ESP-NOW ([README](bridge/README.md)) |
 | `server/remote.py`, `pi/pair-remote.sh` | The Pi's side of the remote: reads the bridge over serial, wired to UART2 or on USB (plus `--mock-remote` over UDP), and the pairing key |

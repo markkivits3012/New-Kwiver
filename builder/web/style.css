@@ -237,3 +237,13 @@ table.sc thead th:nth-last-child(-n+3) { background: var(--navy-3); }
 
 /* a build that found several courses in one OSM golf course */
 .split-courses { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0 2px 20px; }
+
+/* carts */
+.pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; margin-bottom: 12px; }
+label.ck { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink); font-size: 14px; }
+code.cartid, code.code { font-size: 14px; letter-spacing: 1px; }
+.assigned { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.assigned li { padding: 1px 0; border: 0; }
+.codebox { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 14px; padding: 16px;
+           background: var(--sky-soft); border: 1px solid var(--sky-2); border-radius: var(--radius); }
+.codebox b { font-size: 40px; letter-spacing: 8px; color: var(--navy); font-family: ui-monospace, monospace; }

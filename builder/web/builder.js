@@ -82,7 +82,7 @@ const render = async () => {
     a.classList.toggle("on", a.dataset.page === (r.page === "course" ? "home" : r.page)));
   try {
     if (r.page === "add") return await addPage();
-    if (r.page === "carts") return cartsPage();
+    if (r.page === "carts") return await cartsPage();
     if (r.page === "course" && r.id) return await coursePage(r.id, r.tab);
     return await homePage();
   } catch (e) {
@@ -324,12 +324,121 @@ const jobRow = (j) => {
   return li;
 };
 
-// ---- carts (placeholder) --------------------------------------------------------------------
-const cartsPage = () => {
+// ---- carts: pairing codes, courses per cart, what's published (DELIVERY.md) -------------------
+// A cart only gets a course once it's published here: publishing packs the
+// course as it is now, so edits in progress never reach a cart.
+const when = (s) => (s ? String(s).replace("T", " ").slice(0, 16) : "—");
+const changedSince = (c, p) => p && c.meta && c.meta.updated && c.meta.updated > when(p.version);
+const until = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+const cartsPage = async () => {
+  const [v, courses] = await Promise.all([api("/api/carts"), api("/api/courses")]);
+  const name = (id) => (courses.find((c) => c.id === id) || {}).name || id;
+  const pub = v.published;
+  const picker = (sel, key) => `<div class="pick">${courses.map((c) => `<label class="ck">
+      <input type="checkbox" data-${key}="${esc(c.id)}"${sel.includes(c.id) ? " checked" : ""}>
+      ${esc(c.name)}${pub[c.id] ? "" : ' <span class="muted small">(not published)</span>'}</label>`).join("")
+    || '<p class="muted small">The library is empty.</p>'}</div>`;
+  const picked = (root, key) => [...root.querySelectorAll(`input[data-${key}]:checked`)].map((i) => i.dataset[key]);
+  // each assigned course: up to date, an update waiting, not yet on the cart, or not published
+  const state = (cart, id) => {
+    const p = pub[id], have = (cart.installed || {})[id];
+    if (!p) return ["bad", "not published"];
+    if (!have) return ["warn", "not on the cart yet"];
+    return have === p.sha256 ? ["good", "up to date"] : ["warn", "update waiting"];
+  };
+  const cartRow = (c) => `<li class="cart" data-cart="${esc(c.id)}">
+      <div class="grow"><div><code class="cartid">${esc(c.id)}</code> <b>${esc(c.owner)}</b></div>
+        <div class="muted small">Paired ${esc(when(c.paired))} · last checked ${esc(when(c.last_seen))}</div>
+        <ul class="assigned">${(c.courses || []).map((id) => { const [k, t] = state(c, id);
+          return `<li>${esc(name(id))} <span class="small ${k}">${t}</span></li>`; }).join("")
+          || '<li class="muted small">No courses assigned.</li>'}</ul></div>
+      <div class="row"><button class="quiet small" data-edit>Edit</button><button class="del small" data-unpair>Unpair</button></div>
+    </li>`;
+  const published = courses.filter((c) => pub[c.id]).length;
   main.replaceChildren(h(`
-    <div class="pagehead"><div><h1>Carts</h1><p class="muted">Send course files straight to carts.</p></div></div>
-    <div class="panel empty">${ICON.cart}<h2>Coming soon</h2>
-      <p>Until then, download a course file from its <b>Manage</b> tab, or copy it into the repo and ship it to the cart by USB stick.</p></div>`));
+    <div class="pagehead"><div><h1>Carts</h1>
+      <p class="muted">Carts paired with Kwiver, the courses each one gets, and which courses are published for carts.
+        A cart downloads its courses when its owner taps <b>Check for updates</b> on the cart (Settings › Course updates).</p></div></div>
+    <div class="stats">
+      <div class="stat"><b>${v.carts.length}</b><span>carts paired</span></div>
+      <div class="stat"><b>${v.codes.length}</b><span>pairing codes open</span></div>
+      <div class="stat"><b>${published} / ${courses.length}</b><span>courses published</span></div>
+    </div>
+    <div class="cols">
+      <div>
+        <section class="panel">
+          <h2>Paired carts</h2>
+          <ul class="list" id="cartList">${v.carts.map(cartRow).join("") || '<li class="muted">No carts paired yet. Make a pairing code to add one.</li>'}</ul>
+        </section>
+        <section class="panel">
+          <h2>Published for carts</h2>
+          <p class="muted small">Publish again after editing a course; carts pick up the new version at their next check.</p>
+          <ul class="list">${courses.map((c) => { const p = pub[c.id];
+            return `<li><div class="grow"><b>${esc(c.name)}</b>
+              <div class="small ${!p ? "muted" : changedSince(c, p) ? "warn" : "muted"}">${!p ? "Not published"
+                : `Published ${esc(when(p.version))} · ${(p.size / 1e6).toFixed(1)} MB${changedSince(c, p) ? " · changed since: publish again" : ""}`}</div></div>
+              <button class="${p ? "quiet " : ""}small" data-publish="${esc(c.id)}"${c.busy ? " disabled title=\"Updating…\"" : ""}>${p ? "Publish again" : "Publish"}</button></li>`; }).join("")}</ul>
+        </section>
+      </div>
+      <div>
+        <section class="panel">
+          <h2>Pair a new cart</h2>
+          <p class="muted small">Makes a one-time code for the owner to type on the cart (Settings › Course updates › Pair). It works for a day.</p>
+          <label>Owner <input id="owner" maxlength="60" placeholder="Name of the cart's owner"></label>
+          <p class="muted small">Courses for this cart:</p>
+          ${picker([], "new")}
+          <div class="row"><button id="makeCode" class="primary">Make pairing code</button></div>
+          <div id="newCode"></div>
+        </section>
+        <section class="panel">
+          <h2>Open pairing codes</h2>
+          <ul class="list">${v.codes.map((c) => `<li><div class="grow"><code class="code">${esc(c.code)}</code> <b>${esc(c.owner)}</b>
+              <div class="muted small">${c.courses.map(name).map(esc).join(", ") || "No courses"} · until ${esc(until(c.expires))} · by ${esc(c.by)}</div></div></li>`).join("")
+            || '<li class="muted small">None.</li>'}</ul>
+        </section>
+      </div>
+    </div>`));
+
+  $("makeCode").addEventListener("click", async () => {
+    const r = await api("/api/carts/code", { owner: $("owner").value, courses: picked(main, "new") });
+    if (!r.ok) return toast(r.msg, true);
+    $("newCode").replaceChildren(h(`<div class="codebox"><span class="muted small">Pairing code for ${esc(r.msg.owner)}</span>
+      <b>${esc(r.msg.code)}</b><span class="muted small">Works once, until ${esc(until(r.msg.expires))}.</span>
+      <button class="quiet small" id="codeDone">Done</button></div>`));
+    $("codeDone").addEventListener("click", render);
+  });
+  main.querySelectorAll("[data-publish]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    b.textContent = "Publishing…";
+    const r = await api(`/api/courses/${b.dataset.publish}/publish`, {});
+    if (!r.ok) { toast(r.msg, true); return render(); }
+    toast(`${r.msg.name} published`);
+    render();
+  }));
+  main.querySelectorAll("li.cart").forEach((li) => {
+    const c = v.carts.find((x) => x.id === li.dataset.cart);
+    li.querySelector("[data-unpair]").addEventListener("click", async () => {
+      if (!confirm(`Unpair ${c.id} (${c.owner})? It keeps the courses it has, but gets no more until it's paired again with a new code.`)) return;
+      const r = await api(`/api/carts/${c.id}/unpair`, {});
+      if (!r.ok) return toast(r.msg, true);
+      toast(`${c.id} unpaired`);
+      render();
+    });
+    li.querySelector("[data-edit]").addEventListener("click", () => {
+      li.replaceChildren(h(`<div class="grow"><div><code class="cartid">${esc(c.id)}</code></div>
+          <label>Owner <input data-owner value="${esc(c.owner)}" maxlength="60"></label>
+          ${picker(c.courses || [], "edit")}
+          <div class="row"><button class="primary small" data-save>Save</button><button class="quiet small" data-cancel>Cancel</button></div></div>`));
+      li.querySelector("[data-cancel]").addEventListener("click", render);
+      li.querySelector("[data-save]").addEventListener("click", async () => {
+        const r = await api(`/api/carts/${c.id}/assign`, { owner: li.querySelector("[data-owner]").value, courses: picked(li, "edit") });
+        if (!r.ok) return toast(r.msg, true);
+        toast("Saved: the cart gets them at its next check");
+        render();
+      });
+    });
+  });
 };
 
 // ---- one course -------------------------------------------------------------------------------
@@ -1155,6 +1264,7 @@ const inside = (p, ring) => {
 // ---- manage ----------------------------------------------------------------------------------------
 const manageTab = (d) => {
   const mt = d.meta || {};
+  const pubd = mt.published;
   const osm = d.config.outline && /^(way|relation)\/\d+$/.test(d.config.outline) ? d.config.outline : null;
   $("tab").replaceChildren(h(`
     <div class="cols">
@@ -1187,9 +1297,13 @@ const manageTab = (d) => {
           </div>
           <p class="muted small">Copy into the repo puts it in <code>courses/${esc(d.id)}/</code>; then commit and pack for the cart as usual.</p>
         </section>
-        <section class="panel soon">
-          <h2>${ICON.cart} Send to carts</h2>
-          <p class="muted small">Coming soon: pick carts and send this course to them.</p>
+        <section class="panel">
+          <h2>${ICON.cart} Publish for carts</h2>
+          <p class="muted small">Carts get the course as it was when it was last published, so edits only reach them after publishing again.
+            Which carts get it: <a href="#/carts">Carts</a>.</p>
+          <p class="small ${!pubd ? "muted" : mt.updated && mt.updated > when(pubd) ? "warn" : "muted"}">${!pubd ? "Not published yet."
+            : `Published ${esc(when(pubd))}${mt.published_by ? ` by ${esc(mt.published_by)}` : ""}${mt.updated && mt.updated > when(pubd) ? ": changed since, publish again" : ""}`}</p>
+          <div class="row"><button id="publish" class="${pubd ? "quiet" : "primary"}"${d.busy ? " disabled" : ""}>${pubd ? "Publish again" : "Publish"}</button></div>
         </section>
         <section class="panel danger">
           <h2>Delete this course</h2>
@@ -1217,6 +1331,13 @@ const manageTab = (d) => {
     }
     if (!r.ok) return toast(r.msg, true);
     toast(`Copied to ${r.msg}`);
+  });
+  $("publish").addEventListener("click", async () => {
+    $("publish").disabled = true;
+    const r = await api(`/api/courses/${d.id}/publish`, {});
+    if (!r.ok) { $("publish").disabled = false; return toast(r.msg, true); }
+    toast("Published: carts get it at their next check");
+    render();
   });
   $("delId").addEventListener("input", (e) => { $("delBtn").disabled = e.target.value.trim() !== d.id; });
   $("delBtn").addEventListener("click", async () => {

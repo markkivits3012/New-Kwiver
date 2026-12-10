@@ -20,8 +20,13 @@ what's next). Details belong in the docs it links to; keep this short.
   `/run/golf-map` made by the service; a scan through `/api/wifi` ran the
   root helper and nmcli and came back with the real networks (on "PG Wi-Fi",
   internet yes, saved and new networks marked). The cart made its id
-  (`KW-MTFW-98VG`); no update server set. Not yet: the screen itself after a
-  reboot, joining a network, a wrong password.
+  (`KW-MTFW-98VG`); no update server set.
+- **Dec 10: joining the phone hotspot from the touch screen works on the Pi**
+  (tested by the user; NetworkManager: "Marks iPhone" added and activated by
+  the helper as root, 08:51). At 08:56 the helper deleted the office "PG
+  Wi-Fi" profile with no join around it, i.e. Forget on the screen; to use
+  the office Wi-Fi again, join it there with its password. Not yet tried on
+  the Pi: a wrong password.
 - Design and decisions: [DELIVERY.md](DELIVERY.md) (admin site on a cloud
   server with HTTPS; owners get accounts on a separate Kwiver website; carts
   pair with a one-time 6-digit code; Check for updates only adds or updates).
@@ -55,7 +60,7 @@ what's next). Details belong in the docs it links to; keep this short.
 
 1. (Done Dec 10 08:46: rebooted after the update; map server, kiosk and
    Wi-Fi helper up, power 0x0, the Wi-Fi page was opened on the screen.)
-2. Settings → Wi-Fi: networks listed? Join the phone hotspot; try a wrong
+2. Settings → Wi-Fi: (done: list, phone hotspot joined.) Try a wrong
    password once (the "wrong password?" message matches nmcli's English error
    text, never seen for real). If nothing answers:
    `systemctl status golf-map-wifi.path golf-map-wifi.service`,

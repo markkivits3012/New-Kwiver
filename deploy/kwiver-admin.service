@@ -1,0 +1,39 @@
+# Kwiver Golf course admin site on a VPS, behind Caddy (HTTPS). Installed by
+# deploy/setup-admin.sh to /etc/systemd/system/kwiver-admin.service.
+[Unit]
+Description=Kwiver Golf course admin site
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kwiveradmin
+Group=kwiveradmin
+# Optional: ANTHROPIC_API_KEY=... for reading scorecard photos (needs the
+# anthropic package; see BUILDING.md). Root-only file.
+EnvironmentFile=-/etc/kwiver-admin.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/kwiver-admin/builder/builder.py --hosted --bind 127.0.0.1 --port 8090 --work /var/lib/kwiver-admin
+StateDirectory=kwiver-admin
+StateDirectoryMode=0750
+Restart=always
+RestartSec=3
+
+# Least privilege: reads /opt/kwiver-admin, writes only /var/lib/kwiver-admin,
+# talks to Caddy on 127.0.0.1 and to OpenStreetMap / USGS for course builds.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

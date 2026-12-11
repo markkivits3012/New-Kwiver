@@ -1,5 +1,6 @@
 """Course file: one course folder (courses/<id>/) as a .zip, for the course
-builder (builder/) to hand out and tools/import_course.py to take in.
+builder (builder/) to hand out, and tools/import_course.py and the cart's
+"Check for updates" (updates.py) to take in.
 
     golfmap-course.json      manifest: format, version, id, name, holes, par, built, osm
     <id>/course.json         what tools/build_all.py needs to rebuild it
@@ -64,10 +65,23 @@ def read_manifest(zpath):
     return man
 
 
-def unpack(zpath, courses, cid=None, force=False):
+def _fsync_dir(d):
+    if os.name != "posix":  # Windows can't open a folder to fsync it
+        return
+    fd = os.open(d, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def unpack(zpath, courses, cid=None, force=False, durable=False):
     """Put the course in zpath into courses/<cid>/ (cid defaults to the
     manifest's id). Unpacks beside it first, so a bad file never leaves a
-    half-written course. Returns (cid, manifest)."""
+    half-written course. durable (the cart): every file and folder is on disk
+    before the swap, so a power cut leaves the old course or the new one whole
+    (updates.recover() finishes a swap cut between its two renames).
+    Returns (cid, manifest)."""
     man = read_manifest(zpath)
     src = man.get("id", "")
     cid = cid or src
@@ -99,8 +113,14 @@ def unpack(zpath, courses, cid=None, force=False):
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with z.open(info) as r, open(out, "wb") as w:
                     shutil.copyfileobj(r, w)
+                    if durable:
+                        w.flush()
+                        os.fsync(w.fileno())
             with open(os.path.join(tmp, "app", "course.js"), encoding="utf-8") as f:
                 _course_js(f.read())  # must parse, or the cart app can't load it
+            if durable:
+                for d, _, _ in os.walk(tmp):
+                    _fsync_dir(d)
         except Exception:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
@@ -109,5 +129,7 @@ def unpack(zpath, courses, cid=None, force=False):
     if os.path.exists(dest):
         os.replace(dest, old)
     os.replace(tmp, dest)
+    if durable:
+        _fsync_dir(courses)
     shutil.rmtree(old, ignore_errors=True)
     return cid, man

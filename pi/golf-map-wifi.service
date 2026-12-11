@@ -1,0 +1,22 @@
+# Answers the map screen's Wi-Fi requests with nmcli (see pi/wifi_helper.py).
+# Started by golf-map-wifi.path; root, because NetworkManager only lets root (or
+# a desktop user) change system Wi-Fi profiles. It reads one small file, runs
+# nmcli and writes its answer next to it; nothing else.
+[Unit]
+Description=Cart map Wi-Fi helper
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/tashua-golf-map/wifi_helper.py --dir /run/golf-map
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/golf-map
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+TimeoutStartSec=180

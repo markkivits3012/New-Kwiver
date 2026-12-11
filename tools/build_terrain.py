@@ -33,6 +33,7 @@ from PIL import Image
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import coursedir  # noqa: E402
+import netfetch  # noqa: E402
 from keepout import CODES, KeepOut  # noqa: E402
 
 # set per --course in main()
@@ -80,8 +81,7 @@ def fetch(service, bbox, size, **params):
     q = urllib.parse.urlencode({"bbox": ",".join(map(str, bbox)), "bboxSR": 3857, "imageSR": 3857,
                                 "size": f"{size[0]},{size[1]}", "f": "image", **params})
     req = urllib.request.Request(f"{service}?{q}", headers={"User-Agent": "tashua-golf-map/0.1"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        data = r.read()
+    data = netfetch.get(req)
     img = Image.open(io.BytesIO(data))
     img.load()
     if img.mode != "F":

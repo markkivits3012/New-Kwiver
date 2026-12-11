@@ -45,9 +45,27 @@ rm -rf "$DEST.old"
 sync
 
 echo "== map server"
+# The remote's radio bridge is a USB serial (ttyACM) device. Its driver must be
+# loaded before the server starts, or the sandbox's DeviceAllow=char-ttyACM finds
+# no such device type and a bridge plugged in later stays blocked.
+echo cdc_acm > /etc/modules-load.d/golf-map.conf
+modprobe cdc_acm 2>/dev/null || true
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
+# On disk now, like the app files: written but unsaved, a reboot right after left
+# it empty (Dec 5), which systemd reads as "masked" and the map never started.
+sync
 systemctl daemon-reload
 systemctl restart golf-map
+echo "== Wi-Fi helper (Settings > Wi-Fi on the screen)"
+install -m 0644 "$SRC/pi/wifi_helper.py" "$DEST/wifi_helper.py"
+for u in golf-map-wifi.path golf-map-wifi.service; do
+  install -m 0644 "$SRC/pi/$u" "/etc/systemd/system/$u"
+done
+sync
+systemctl daemon-reload
+systemctl enable --now golf-map-wifi.path
+echo "   golf-map-wifi.path: $(systemctl is-active golf-map-wifi.path)"
+
 for i in $(seq 1 15); do
   curl -fs -o /dev/null http://127.0.0.1:8080/api/courses && break
   sleep 1

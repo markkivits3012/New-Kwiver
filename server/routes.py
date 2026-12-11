@@ -23,6 +23,8 @@ from xml.sax.saxutils import escape
 LIBRARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "routes.json")
 STATUSES = ("proposed", "approved", "rejected")
 START_NEAR_M = 15.0  # how close the trolley must be to a route's start to use it
+AIM_PATH_M = 40.0    # park at an aim target on the hole's own path if it's this close
+STOP_PATH_M = 25.0   # same for the tee and green-side stops
 
 
 def _offset(k, p, east_m, north_m):
@@ -42,16 +44,36 @@ class Spots:
         self.k = keepout
         self.holes = {h["no"]: h for h in course["holes"]}
         self.order = sorted(self.holes)
+        self._owned = False
+        # stops set by hand in the course builder win over the worked-out ones
+        self.fixed = {k: tuple(v) for k, v in (course.get("stops") or {}).items()}
+
+    def owned(self):
+        """KeepOut with path owners worked out (once; takes a few seconds)."""
+        if not self._owned:
+            self.k.owners(list(self.holes.values()))
+            self._owned = True
+        return self.k
+
+    def holes_for(self, a, b):
+        """Hole numbers a drive between spot keys a and b is for."""
+        return sorted({int(x.split(":")[1]) for x in (a, b)})
 
     def next_hole(self, no):
         i = self.order.index(no)
         return self.holes[self.order[(i + 1) % len(self.order)]]
 
     def tee(self, no):
-        """Behind and beside hole no's tee, either side; else the nearest reachable ground."""
+        """On the hole's own cart path near hole no's tee; else behind and beside
+        the tee, either side; else the nearest reachable ground."""
+        if f"tee:{no}" in self.fixed:
+            return self.fixed[f"tee:{no}"]
         h = self.holes[no]
         tee = h.get("tee") or h["line"][0]
         aim = h["targets"][0] if h.get("targets") else h["pin"]
+        on_path = self.owned().nearest_own_path(tee, no, STOP_PATH_M)
+        if on_path:
+            return on_path
         ux, uy = _unit(self.k, tee, aim)                    # line of play off the tee
         for side in (1, -1):
             cand = _offset(self.k, tee, -ux * 6 + side * uy * 8, -uy * 6 - side * ux * 8)
@@ -62,16 +84,25 @@ class Spots:
 
     def green(self, no):
         """Beside hole no's green, on the side toward the next tee."""
+        if f"green:{no}" in self.fixed:
+            return self.fixed[f"green:{no}"]
         h, nxt = self.holes[no], self.next_hole(no)
         pin = h["pin"]
         ux, uy = _unit(self.k, pin, nxt.get("tee") or nxt["line"][0])
         radius = max((self.k.length_m([pin, p]) for p in h.get("green") or []), default=12.0)
-        return (self.k.nearest_free(_offset(self.k, pin, ux * (radius + 6), uy * (radius + 6)), 20)
+        side = _offset(self.k, pin, ux * (radius + 6), uy * (radius + 6))
+        on_path = self.owned().nearest_own_path(side, (no, nxt["no"]), STOP_PATH_M)
+        if on_path:
+            return on_path
+        return (self.k.nearest_free(side, 20)
                 or self.k.nearest_free(pin, 60))            # green boxed in by water/trees
 
     def aim(self, no, i):
-        """Off the fairway beside hole no's aim target i (1-based), where nobody's hitting."""
-        return self.k.nearest_free(self.holes[no]["targets"][i - 1], 40, off_fairway=True)
+        """Beside hole no's aim target i (1-based): on the hole's own cart path if
+        it runs within AIM_PATH_M (needs KeepOut.owners()), else off the fairway
+        beside the target, where nobody's hitting."""
+        t = self.holes[no]["targets"][i - 1]
+        return self.owned().nearest_own_path(t, no, AIM_PATH_M) or self.k.nearest_free(t, 40, off_fairway=True)
 
     def get(self, key):
         kind, *rest = key.split(":")

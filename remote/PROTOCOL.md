@@ -5,30 +5,69 @@ GPS) tells the cart's Pi where the golfer is, and lets them stop the trolley,
 send it to the next tee or the green and enter their score. Version 1, as built by
 `remote/src/main.cpp` and `server/remote.py`.
 
-## Network
+## Radio
 
-- The remote runs a small WPA2 Wi-Fi network (channel 11, one station) and
-  the Pi joins it (`pi/hotspot.sh`). There is no other Wi-Fi on the course.
-  Both addresses are fixed: the Pi is `10.42.0.1`, the remote `10.42.0.2`.
-  (The Pi used to run the hotspot, but its Wi-Fi chip handled the remote badly
-  as an access point; as a client it's solid.)
-- UDP, Pi port **8091**. The Pi listens on `10.42.0.1` only, and drops
-  datagrams from outside `10.42.0.0/24`.
-- UDP, not TCP: a lost packet is simply replaced by the next one a second
-  later, and nothing ever blocks waiting for a retransmit.
+- **ESP-NOW**, Espressif's direct radio link: no Wi-Fi network, no joining,
+  no addresses to hand out. The remote talks to the **radio bridge**, a small
+  ESP32 wired to the Pi's UART2 (`bridge/`), and the bridge passes each
+  message to the Pi as a line on serial. Both stay on Wi-Fi channel **1**, at
+  the 1 Mbit/s rate (it reaches farthest). A busy channel stops every frame,
+  even with the boards side by side: channel 11 did (Dec 6).
+- Why not Wi-Fi: the Pi's own Wi-Fi chip couldn't hold a link with the remote
+  either way round. As a hotspot its replies to the remote never went out; as
+  a client its joins timed out (the remote's log: "pi joined", "pi left" 4 s
+  later, over and over) and the links that formed dropped every few seconds.
+- `hello` goes to everyone (broadcast): the remote may not know the bridge
+  yet. The first reply that passes the MAC check tells it the bridge's
+  address, and everything after goes straight to the bridge, which
+  acknowledges each frame. The remote shows *No cart* until those
+  acknowledgements come.
+- A lost frame is simply replaced by the next message a second later, and
+  nothing ever blocks waiting for a retransmit (ESP-NOW retries a few times on
+  its own).
 
-## Datagram format
+### Frames
+
+An ESP-NOW frame carries at most 250 bytes, and an `ack` with a 36-hole card
+is about 430, so a message goes as up to 4 frames:
+
+| Byte | |
+|---|---|
+| 0 | `G` (0x47): anything else is ignored |
+| 1 | message id (the sender counts up) |
+| 2 | part, from 0 |
+| 3 | parts, 1 to 4 |
+| 4- | up to 246 bytes of the message |
+
+The receiver puts the parts back together (`remote/include/espnow_link.h`,
+used by both ends); a part from another sender or message starts afresh.
+
+### Bridge ↔ Pi (USB serial, 115200)
+
+One line each way per whole message; the bridge knows nothing of the key or
+the messages:
+
+```
+R <remote's MAC, 12 hex> <message>      bridge -> Pi
+T <remote's MAC, 12 hex> <message>      Pi -> bridge
+# ...                                    notes for people; the Pi ignores them
+```
+
+The Pi finds the bridge as `/dev/serial/by-id/*Espressif*` (`--remote-bridge`
+to say otherwise).
+
+## Message format
 
 ```
 <mac> <json>
 ```
 
-- `json`: one JSON object, UTF-8, at most 600 bytes (an `ack` with a 36-hole card is about 400).
+- `json`: one JSON object, ASCII, at most 600 bytes (an `ack` with a 36-hole card is about 400), no line breaks.
 - `mac`: the first 16 bytes of HMAC-SHA256(key, json bytes), as 32 lowercase
   hex characters, then one space.
 - The **pairing key** is 16 random bytes (32 hex characters), made by
-  `pi/hotspot.sh` and stored on the Pi in `/var/lib/golf-map/remote.key`.
-  The remote keeps it in flash (see README "Pairing"). A datagram with a
+  `pi/pair-remote.sh` and stored on the Pi in `/var/lib/golf-map/remote.key`.
+  The remote keeps it in flash (see README "Pairing"). A message with a
   wrong or missing MAC is dropped without a reply, so a device without the
   key can't drive the cart, fake the golfer's position, or keep a link alive.
 - Both directions are signed with the same key.
@@ -127,7 +166,7 @@ fresh `seq`: stopping is always safe, so a replayed `stop` can do no harm.
 ## STOP
 
 - The remote's STOP button acts on touch-down and sends 5 `stop`s 100 ms apart
-  (UDP may drop one; one is enough).
+  (the radio may drop one; one is enough).
 - The Pi stops the trolley (`TrolleyGate.command`, logged in
   `trolley-commands.jsonl` as from the remote) and answers each with `ack`.
 - The remote shows "STOP sent" until an `ack` says `stopped`, then "Stopped".

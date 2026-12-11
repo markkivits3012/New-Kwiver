@@ -8,6 +8,12 @@ trolley to plan a path around the blocked ground.
 
 If server/terrain.json is present (from tools/build_terrain.py) it adds trees,
 steep ground and buildings/walls/fences, and makes sloping ground costlier.
+Areas drawn by hand in the course builder (course.json "nogo", copied into
+course.js) are blocked whatever is under them, cart paths included.
+
+Routes are planned on the grid, then every stretch that runs along a cart
+path is replaced by the mapped path itself (PathNet), so the cart follows the
+OpenStreetMap line exactly, not a 3 m staircase beside it.
 """
 import base64
 import heapq
@@ -18,15 +24,29 @@ from array import array
 
 CELL_M = 3.0
 BUFFERS_M = {"green": 3.0, "tee": 1.0, "bunker": 1.0, "water": 5.0}
-CODES = {"green": 2, "tee": 3, "bunker": 4, "water": 5, "tree": 6, "steep": 7, "structure": 8, "road": 10}
+CODES = {"green": 2, "tee": 3, "bunker": 4, "water": 5, "tree": 6, "steep": 7, "structure": 8, "road": 10, "nogo": 11}
 REASONS = {1: "outside the course", 2: "on or too close to a green", 3: "on a tee box",
            4: "in or too close to a bunker", 5: "in or too close to water", 6: "under trees",
            7: "on ground too steep for the trolley", 8: "on or too close to a building, wall or fence",
            9: "in a spot the trolley can't drive to from the rest of the course",
-           10: "on or too close to a road or parking lot"}
-# Planning cost per meter by ground type: stay on cart paths, then rough,
-# and only cross fairways (where people are hitting) when there's no way round.
-COST_PATH, COST_ROUGH, COST_FAIRWAY = 1.0, 1.6, 6.0
+           10: "on or too close to a road or parking lot", 11: "in an area marked off-limits for the cart"}
+# Planning cost per meter by ground type. The cart uses the hole's own cart
+# path where it can (the mapped line, then the band beside it); where there's
+# none it drives up the middle of the hole's fairway (along the hole line),
+# then anywhere on the fairway. Rough is the last choice, and so is another
+# hole's path (it leads the cart down the wrong hole). Without a hole (a live
+# trolley command) every path counts as the cart's own.
+# COST_CENTRE stays above COST_PATH (a path always wins) but well under
+# COST_FAIRWAY, so a hole without a path is driven up its middle, not across it.
+COST_LINE, COST_PATH, COST_CENTRE, COST_FAIRWAY, COST_ROUGH = 1.0, 1.25, 1.4, 2.2, 3.5
+COST_OTHER_HOLE = 2.0   # times the path cost, on a path that belongs to another hole
+OWN_M = 50.0            # a path belongs to the nearest hole line within this; farther, to every hole
+CENTRE_M = 6.0          # "up the middle": within this of the hole line
+JOIN_M = 6.0            # a mapped path that stops this close to another is joined to it
+# a grid point this close to a mapped path is on it: must reach the edge of the
+# path band (one cell beside the line, so a cell centre up to ~6 m away), or a
+# run that ends on the band's edge isn't swapped for the mapped line
+SNAP_M = 7.0
 # Free ground right beside blocked ground costs this much more, and straightened
 # shortcuts don't run along it, so routes keep a cell's margin where they can
 # (GPS is good to a few meters). Cart paths are exempt.
@@ -54,6 +74,9 @@ class KeepOut:
         self.h = int((max(p[1] for p in ring) + pad - self.y0) / cell) + 1
         self.code = bytearray([1]) * (self.w * self.h)   # 1 = outside until filled
         self.path = bytearray(self.w * self.h)           # 1 = on/next to a cart path
+        self.line = bytearray(self.w * self.h)           # 1 = on a cart path's mapped line
+        self.owner = bytearray(self.w * self.h)          # hole a path cell belongs to (owners())
+        self.centre = bytearray(self.w * self.h)         # hole whose middle line this is (owners())
         self.fairway = bytearray(self.w * self.h)        # 1 = fairway
 
         self._fill(ring, 0, only_free=False)             # inside the course boundary
@@ -68,14 +91,26 @@ class KeepOut:
                     self._fill(pts, code)
                     self._buffer(pts, code, r)
             elif f["layer"] == "cartpath" and f["kind"] == "line":
-                self._buffer([self.xy(p) for p in f["pts"]], 1, cell, grid=self.path)
+                pts = [self.xy(p) for p in f["pts"]]
+                self._buffer(pts, 1, cell, grid=self.path)
+                self._buffer(pts, 1, 0, grid=self.line)
+        for z in course.get("nogo", []):
+            self._fill([self.xy(p) for p in z["pts"]], CODES["nogo"], only_free=False)
         # the recorded cart route is ground a cart has driven: treat it as a path
         # (skipping jumps where the GPS lost the cart)
         track = [self.xy(p) for p in course.get("track", [])]
         for qa, qb in zip(track, track[1:]):
             if math.hypot(qb[0] - qa[0], qb[1] - qa[1]) < 30:
                 self._buffer([qa, qb], 1, cell, grid=self.path)
+                self._buffer([qa, qb], 1, 0, grid=self.line)
+        # a mapped cart path is where carts drive: over water it's a bridge, and
+        # paths run right beside greens and tees; only hand-drawn keep-out
+        # areas and the course boundary close one
+        for k in range(self.w * self.h):
+            if self.line[k] and self.code[k] in (CODES["green"], CODES["tee"], CODES["bunker"], CODES["water"]):
+                self.code[k] = 0
 
+        self.net = PathNet(self, course)
         self.slope = bytearray(self.w * self.h)          # grade in percent
         self.terrain = bool(terrain) and self._load_terrain(terrain)
         self._block_pockets()
@@ -262,20 +297,26 @@ class KeepOut:
                 j, ty = j + sj, ty + tdy
             yield i, j
 
-    def clear(self, qa, qb, avoid_fairway=False, avoid_near=False):
+    def clear(self, qa, qb, avoid_fairway=False, avoid_near=False, within=None, own=None):
         """True if the straight line between two x/y points crosses only free
-        cells (and, if asked, no fairway / no cells beside blocked ground)."""
+        cells (and, if asked, no fairway / no cells beside blocked ground /
+        only cells of one kind, "path" or "centre": see _kind_at)."""
         for i, j in self.cells_on(qa, qb):
             if not (0 <= i < self.w and 0 <= j < self.h):
                 return False
             k = j * self.w + i
-            if self.code[k] != 0 or (avoid_fairway and self.fairway[k]) or (avoid_near and self.near[k]):
+            if self.code[k] != 0 or (avoid_fairway and self.fairway[k]) \
+                    or (within and self._kind_at(k, own) != within) \
+                    or (not within and avoid_near and self.near[k]):
                 return False
         return True
 
-    def plan(self, a, b, max_expand=400000):
+    def plan(self, a, b, holes=None, max_expand=400000):
         """Path from lat/lon a to lat/lon b around the keep-out areas (A* on the
-        grid, then straightened). Returns a list of lat/lon points, or None."""
+        grid, then straightened). holes: the hole numbers the drive is for, so
+        it keeps to their paths and fairways (call owners() first). Returns a
+        list of lat/lon points, or None."""
+        own = set(holes) if holes else None
         qa, qb = self.xy(a), self.xy(b)
         # the trolley may be parked inside a buffer (e.g. beside a tee): start from the nearest free cell
         sa = self.nearest_free(a, 15)
@@ -311,8 +352,15 @@ class KeepOut:
                     continue
                 if di and dj and (self.code[j * W + ni] or self.code[nj * W + i]):
                     continue  # no squeezing diagonally past a blocked corner
-                ng = gk + step * (COST_PATH if self.path[nk] else
-                                  COST_FAIRWAY if self.fairway[nk] else COST_ROUGH) * slope_cost[self.slope[nk]]                     * (COST_NEAR if self.near[nk] else 1.0)
+                if self.path[nk]:  # the cart has to use a path whatever its grade
+                    cost = COST_LINE if self.line[nk] else COST_PATH
+                    if own is not None and self.owner[nk] and self.owner[nk] not in own:
+                        cost *= COST_OTHER_HOLE
+                else:  # off the path, slopes cost more
+                    cost = (COST_CENTRE if own is not None and self.centre[nk] in own else
+                            COST_FAIRWAY if self.fairway[nk] else
+                            COST_ROUGH * (COST_NEAR if self.near[nk] else 1.0)) * slope_cost[self.slope[nk]]
+                ng = gk + step * cost
                 if ng < g[nk]:
                     g[nk] = ng
                     came[nk] = k
@@ -326,17 +374,248 @@ class KeepOut:
             cells.append(came[cells[-1]])
         pts = [qa] + [self._center(k % W, k // W) for k in reversed(cells)] + [qb]
         # straighten: keep only the corners the trolley actually needs, but never
-        # shortcut across a fairway the planned path went around, or along the
-        # edge of blocked ground (the grid path itself may, where it must)
+        # shortcut off a cart path or the middle of the fairway the planned path
+        # follows, or along the edge of blocked ground (the grid path itself may,
+        # where it must)
+        kind = [self._kind(q, own) for q in pts]
         out, i = [pts[0]], 0
         while i < len(pts) - 1:
+            if kind[i] == "path":
+                # along a cart path: the mapped line itself, between where the
+                # grid path joins and leaves it
+                j = i
+                while j + 1 < len(pts) and kind[j + 1] == "path":
+                    j += 1
+                grid_m = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts[i:j], pts[i + 1:j + 1]))
+                line = self.net.route(pts[i], pts[j], own) if j > i else None
+                if line and _length(line) <= 1.5 * grid_m + 20:
+                    out += line
+                    if j == len(pts) - 1:
+                        out.append(pts[j])
+                    i = j
+                    continue
             j = i + 1
-            while j + 1 < len(pts) and self.clear(pts[i], pts[j + 1], avoid_fairway=True, avoid_near=True):
+            # a shortcut stays on the path, or up the middle of the fairway, if
+            # that's where it was; elsewhere it may cross any free ground
+            while j + 1 < len(pts) and kind[i] == kind[j + 1] \
+                    and self.clear(pts[i], pts[j + 1], avoid_near=True, within=kind[i], own=own):
                 j += 1
             out.append(pts[j])
             i = j
-        return [self.latlon(q) for q in out]
+        clean = [out[0]]
+        for q in out[1:]:
+            if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) > 0.3:
+                clean.append(q)
+        return [self.latlon(q) for q in clean]
+
+    def _kind_at(self, k, own):
+        if self.path[k]:
+            return "path"
+        if own is not None and self.centre[k] in own:
+            return "centre"
+        return None
+
+    def _kind(self, q, own):
+        cl = self._cell(q)
+        return self._kind_at(cl[1] * self.w + cl[0], own) if cl else None
+
+    def owners(self, holes):
+        """Which hole each cart path cell belongs to (self.owner: hole number,
+        0 = every hole) and each hole's middle line (self.centre), for plan()
+        with holes. holes: course.js holes. Takes a few seconds, so only when asked."""
+        n = self.w * self.h
+        best = array("d", [OWN_M]) * n
+        self.owner = bytearray(n)
+        self.centre = bytearray(n)
+        pad = OWN_M + self.c
+        for h in holes:
+            line = [self.xy(p) for p in h["line"]]
+            i0 = max(int((min(q[0] for q in line) - pad - self.x0) / self.c), 0)
+            i1 = min(int((max(q[0] for q in line) + pad - self.x0) / self.c), self.w - 1)
+            j0 = max(int((min(q[1] for q in line) - pad - self.y0) / self.c), 0)
+            j1 = min(int((max(q[1] for q in line) + pad - self.y0) / self.c), self.h - 1)
+            for j in range(j0, j1 + 1):
+                for i in range(i0, i1 + 1):
+                    k = j * self.w + i
+                    if self.code[k] != 0:
+                        continue
+                    d = _seg_dist(self._center(i, j), line)
+                    if d <= CENTRE_M and not self.centre[k]:
+                        self.centre[k] = h["no"]
+                    if self.path[k] and d < best[k]:
+                        best[k] = d
+                        self.owner[k] = h["no"]
+        self.net.owners(holes)
+        return self
+
+    def nearest_own_path(self, p, hole, max_m):
+        """Closest spot on a mapped cart path of hole (a number or a tuple of
+        them; paths of every hole count too) to lat/lon p, within max_m."""
+        holes = hole if isinstance(hole, tuple) else (hole,)
+        q = self.net.nearest(self.xy(p), max_m, own=set(holes))
+        if q:
+            return self.latlon(q)
+        q = self.xy(p)
+        cl = self._cell(q)
+        if cl is None:
+            return None
+        r = int(max_m / self.c)
+        best = None
+        for j in range(max(cl[1] - r, 0), min(cl[1] + r, self.h - 1) + 1):
+            for i in range(max(cl[0] - r, 0), min(cl[0] + r, self.w - 1) + 1):
+                k = j * self.w + i
+                if self.code[k] == 0 and self.line[k] and self.owner[k] in (0,) + holes:
+                    c = self._center(i, j)
+                    d = math.hypot(c[0] - q[0], c[1] - q[1])
+                    if d <= max_m and (best is None or d < best[0]):
+                        best = (d, c)
+        return self.latlon(best[1]) if best else None
 
     def length_m(self, pts):
         q = [self.xy(p) for p in pts]
         return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(q, q[1:]))
+
+
+def _seg_dist(q, line):
+    """Meters from x/y point q to an x/y polyline."""
+    best = math.inf
+    for (ax, ay), (bx, by) in zip(line, line[1:]):
+        dx, dy = bx - ax, by - ay
+        t = 0.0 if not (dx or dy) else max(0.0, min(1.0, ((q[0] - ax) * dx + (q[1] - ay) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(q[0] - ax - t * dx, q[1] - ay - t * dy))
+    return best
+
+
+def _length(pts):
+    return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+
+
+def _project(q, a, b):
+    """(distance, t, point) from x/y q to segment a-b."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = dx * dx + dy * dy
+    t = 0.0 if not L else max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L))
+    p = (a[0] + t * dx, a[1] + t * dy)
+    return math.hypot(q[0] - p[0], q[1] - p[1]), t, p
+
+
+class PathNet:
+    """The mapped cart paths (course.js "cartpath" lines) as a graph in the
+    KeepOut's x/y meters. OSM paths share a node where they meet; a path that
+    stops within JOIN_M of another is joined to it. A stretch crossing a
+    hand-drawn keep-out area is left out."""
+
+    def __init__(self, k, course):
+        self.k = k
+        self.xy, self.adj, self._ids = [], {}, {}
+        for f in course["features"]:
+            if f["layer"] == "cartpath" and f["kind"] == "line":
+                ids = [self._node(p) for p in f["pts"]]
+                for u, v in zip(ids, ids[1:]):
+                    self._link(u, v)
+        self._join_ends()
+        self.owner = {}  # (u, v) with u < v -> hole number, 0 = every hole (owners())
+
+    def _node(self, p):
+        key = (round(p[0], 7), round(p[1], 7))
+        if key not in self._ids:
+            self._ids[key] = len(self.xy)
+            self.xy.append(self.k.xy(p))
+            self.adj[self._ids[key]] = {}
+        return self._ids[key]
+
+    def _link(self, u, v):
+        if u == v or self._blocked(self.xy[u], self.xy[v]):
+            return
+        d = math.hypot(self.xy[u][0] - self.xy[v][0], self.xy[u][1] - self.xy[v][1])
+        self.adj[u][v] = self.adj[v][u] = d
+
+    def _blocked(self, a, b):
+        return any(0 <= i < self.k.w and 0 <= j < self.k.h and self.k.code[j * self.k.w + i] == CODES["nogo"]
+                   for i, j in self.k.cells_on(a, b))
+
+    def edges(self):
+        return [(u, v) for u in self.adj for v in self.adj[u] if u < v]
+
+    def _join_ends(self):
+        for e in [n for n in self.adj if len(self.adj[n]) == 1]:
+            near = self._nearest_edge(self.xy[e], JOIN_M, skip=e)
+            if not near:
+                continue
+            _, u, v, t, p = near
+            if t < 0.05 or t > 0.95:  # next to a node: join to it
+                self._link(e, u if t < 0.5 else v)
+            else:                     # mid-segment: split it there
+                w = len(self.xy)
+                self.xy.append(p)
+                self.adj[w] = {}
+                del self.adj[u][v], self.adj[v][u]
+                self._link(u, w)
+                self._link(w, v)
+                self._link(e, w)
+
+    def _nearest_edge(self, q, max_m, skip=None, own=None, free=False):
+        best = None
+        for u, v in self.edges():
+            if skip in (u, v) or (skip is not None and skip in self.adj[u] or skip in self.adj[v]):
+                continue
+            if own is not None and self.owner.get((u, v)) and self.owner[(u, v)] not in own:
+                continue
+            d, t, p = _project(q, self.xy[u], self.xy[v])
+            if d <= max_m and (best is None or d < best[0]) and not (free and self.k._code_at(p)):
+                best = (d, u, v, t, p)
+        return best
+
+    def nearest(self, q, max_m, own=None):
+        """Closest point on a path (of the holes in own, or any) to x/y q, within
+        max_m, where the cart may stop (not in a keep-out buffer)."""
+        near = self._nearest_edge(q, max_m, own=own, free=True)
+        return near[4] if near else None
+
+    def owners(self, holes):
+        lines = [(h["no"], [self.k.xy(p) for p in h["line"]]) for h in holes]
+        for u, v in self.edges():
+            m = ((self.xy[u][0] + self.xy[v][0]) / 2, (self.xy[u][1] + self.xy[v][1]) / 2)
+            d, no = min(((_seg_dist(m, line), no) for no, line in lines), default=(math.inf, 0))
+            self.owner[(u, v)] = no if d < OWN_M else 0
+
+    def _cost(self, u, v, own):
+        no = self.owner.get((min(u, v), max(u, v)), 0)
+        return self.adj[u][v] * (COST_OTHER_HOLE if own and no and no not in own else 1.0)
+
+    def route(self, qa, qb, own=None):
+        """The mapped path from where x/y qa meets it to where qb does (both
+        within SNAP_M of a path), as x/y points, or None."""
+        a = self._nearest_edge(qa, SNAP_M)
+        b = self._nearest_edge(qb, SNAP_M)
+        if not a or not b:
+            return None
+        _, au, av, at, ap = a
+        _, bu, bv, bt, bp = b
+        if {au, av} == {bu, bv}:  # same stretch of path
+            return [ap, bp]
+        start, goal = -1, -2
+        nbr = {start: {au: at * self.adj[au][av], av: (1 - at) * self.adj[au][av]}}
+        ends = {bu: (1 - bt) * self.adj[bu][bv], bv: bt * self.adj[bu][bv]}
+        dist, came, heap = {start: 0.0}, {}, [(0.0, start)]
+        while heap:
+            d, n = heapq.heappop(heap)
+            if n == goal:
+                break
+            if d > dist.get(n, math.inf):
+                continue
+            steps = nbr[start] if n == start else {m: self._cost(n, m, own) for m in self.adj[n]}
+            if n in ends:
+                steps = {**steps, goal: ends[n]}
+            for m, c in steps.items():
+                if d + c < dist.get(m, math.inf):
+                    dist[m], came[m] = d + c, n
+                    heapq.heappush(heap, (d + c, m))
+        if goal not in came:
+            return None
+        nodes, n = [], came[goal]
+        while n != start:
+            nodes.append(n)
+            n = came[n]
+        return [ap] + [self.xy[n] for n in reversed(nodes)] + [bp]
+

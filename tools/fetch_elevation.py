@@ -27,6 +27,7 @@ from PIL import Image
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import coursedir  # noqa: E402
+import netfetch  # noqa: E402
 OUT = os.path.join(ROOT, "app", "terrain3d")  # set per --course in main()
 COURSE = coursedir.DEFAULT
 DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
@@ -64,9 +65,8 @@ def fetch(name, bounds, step_m):
                                 "size": f"{w},{h}", "format": "tiff", "pixelType": "F32",
                                 "interpolation": "RSP_BilinearInterpolation", "f": "image"})
     req = urllib.request.Request(f"{DEM}?{q}", headers={"User-Agent": "tashua-golf-map/0.1"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        img = Image.open(io.BytesIO(r.read()))
-        img.load()
+    img = Image.open(io.BytesIO(netfetch.get(req)))
+    img.load()
     w, h = img.size
     z = list(img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata())
     good = [v for v in z if -100 < v < 3000]

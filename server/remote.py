@@ -1,28 +1,34 @@
-"""The handheld remote's link: a UDP listener on the remote's Wi-Fi, and a mock
-remote for testing on a PC. The wire format and the session rules are in
-remote/PROTOCOL.md; keep the two in step.
+"""The handheld remote's link: the radio bridge (bridge/, an ESP32 talking to
+the remote over ESP-NOW, wired to the Pi's UART2 or plugged into its USB), and a
+mock remote for testing on a PC over UDP. The wire format and the session rules are in remote/PROTOCOL.md;
+keep the two in step.
 
 The remote sends a signed heartbeat with its GPS fix every second, STOP,
 hold-to-drive commands and "go to the next tee" or "to the green". The listener
-checks every datagram against the pairing key (remote.key in the state folder,
-made by pi/hotspot.sh), keeps the newest status for the Settings screen, passes
-STOP, drive and the go-tos to the trolley gate, and answers each heartbeat with
+checks every message against the pairing key (remote.key in the state folder,
+made by pi/pair-remote.sh), keeps the newest status for the Settings screen,
+passes STOP, drive and the go-tos to the trolley gate, and answers each heartbeat with
 the yardages for the hole on the cart's screen.
 """
+import glob
 import hashlib
 import hmac
-import ipaddress
 import json
 import math
 import os
 import secrets
+import select
 import socket
 import threading
 import time
 
-PORT = 8091
-HOTSPOT_IP = "10.42.0.1"          # the Pi on the remote's Wi-Fi; pi/hotspot.sh sets it
-HOTSPOT_NET = ipaddress.ip_network("10.42.0.0/24")
+PORT = 8091                       # the PC mock's UDP port on 127.0.0.1
+# Where to look, in order: wired to UART2 (udev name from pi/gpio-serial.sh),
+# then USB, where the chip's own USB names itself Espressif. (A GPS on a CP2102
+# or CH340 looks like any other serial port: never guess at those.)
+BRIDGE_GLOB = "/dev/golfmap-bridge /dev/serial/by-id/*Espressif*"
+BRIDGE_LINE = 2048                # longest line from the bridge
+BRIDGE_QUIET_S = 25.0             # the bridge notes every 10 s; silence = not wired
 LINK_TIMEOUT_S = 3.0              # same as the trolley's screen heartbeat
 MAX_PENDING = 4
 MAX_JSON = 600
@@ -126,17 +132,16 @@ class RemoteLink:
     of GOTO_TARGETS; on_score(hole, strokes or None); trolley_state() -> "none"/"idle"/...;
     info(fix) -> extra ack fields (hole, next, yd, cart, cg, card: see PROTOCOL.md)."""
 
-    def __init__(self, key_path, bind=HOTSPOT_IP, port=PORT, on_stop=None, trolley_state=None,
-                 any_source=False, key=None, on_drive=None, on_goto=None, on_score=None, info=None):
-        self.key_path, self.bind, self.port = key_path, bind, port
+    def __init__(self, key_path, bridge=BRIDGE_GLOB, on_stop=None, trolley_state=None,
+                 key=None, port=PORT, on_drive=None, on_goto=None, on_score=None, info=None):
+        self.key_path, self.bridge, self.port = key_path, bridge, port
         self.on_stop = on_stop or (lambda: None)
         self.on_drive = on_drive or (lambda v, w: None)
         self.on_goto = on_goto or (lambda target: (False, "No trolley."))
         self.on_score = on_score or (lambda hole, strokes: None)
         self.info = info or (lambda fix: {})
         self.trolley_state = trolley_state or (lambda: "none")
-        self.any_source = any_source      # the PC mock talks over 127.0.0.1
-        self.fixed_key = key
+        self.fixed_key = key              # the PC mock's: it talks UDP on 127.0.0.1
         self.lock = threading.Lock()
         self.sid, self.last_seq, self.pending = None, 0, []
         self.st = {"state": "off", "seen": None, "addr": None, "fix": None, "bat": None,
@@ -156,41 +161,64 @@ class RemoteLink:
             self.st.update(kw)
 
     def _run(self):
-        """Wait for a key and the Pi's address on the remote's Wi-Fi, then serve forever."""
+        """Wait for a key and the bridge, then serve forever (a bridge pulled out
+        and plugged back in is picked up again)."""
         while True:
             key = self.fixed_key or read_key(self.key_path)
             if not key:
-                self._set(state="off")      # not paired: run pi/hotspot.sh
+                self._set(state="off")      # not paired: run pi/pair-remote.sh
                 time.sleep(5)
                 continue
             try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                sock.bind((self.bind, self.port))
-            except OSError:
-                sock.close()
-                self._set(state="nohotspot")  # not on the remote's Wi-Fi (remote off or out of range)
-                time.sleep(5)
-                continue
-            if self.st["state"] in ("off", "nohotspot"):
-                self._set(state="waiting")
-            try:
-                self._serve(sock, key)
+                if self.fixed_key:
+                    self._serve_udp(key)
+                else:
+                    self._serve_bridge(key)
             except OSError:
                 pass
-            sock.close()
-            time.sleep(1)
+            if self.st["state"] in ("off", "waiting"):
+                self._set(state="nobridge")
+            time.sleep(2)
 
-    def _serve(self, sock, key):
-        while True:
-            data, addr = sock.recvfrom(1024)
-            if not (self.any_source or ipaddress.ip_address(addr[0]) in HOTSPOT_NET):
-                continue
-            msg = verify(key, data)
-            if msg is None:
-                continue
-            reply = self._handle(msg, addr)
-            if reply:
-                sock.sendto(sign(key, reply), addr)
+    def _serve_udp(self, key):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", self.port))
+            self._set(state="waiting")
+            while True:
+                data, addr = sock.recvfrom(1024)
+                msg = verify(key, data)
+                reply = msg and self._handle(msg, addr)
+                if reply:
+                    sock.sendto(sign(key, reply), addr)
+
+    def _serve_bridge(self, key):
+        """Lines from the bridge: "R <remote's MAC> <message>"; replies go back as
+        "T <MAC> <message>". Lines starting with # are notes for people.
+        A UART is there whether or not anything is wired to it, so the bridge
+        counts as connected only while lines arrive (it notes every 10 s)."""
+        path = find_bridge(self.bridge)
+        if not path:
+            self._set(state="nobridge")     # radio bridge not plugged in
+            return
+        fd = open_serial(path)
+        try:
+            self._set(state="nobridge")
+            for line in read_lines(fd, BRIDGE_QUIET_S):
+                if line is None:
+                    self._set(state="nobridge")     # silent: not wired, or no power
+                    continue
+                if self.st["state"] == "nobridge":
+                    self._set(state="waiting")
+                tag, _, rest = line.rstrip(b"\r").partition(b" ")
+                mac, _, data = rest.partition(b" ")
+                if tag != b"R" or len(mac) != 12:
+                    continue
+                msg = verify(key, data)
+                reply = msg and self._handle(msg, (mac.decode("ascii", "replace"),))
+                if reply:
+                    os.write(fd, b"T " + mac + b" " + sign(key, reply) + b"\n")
+        finally:
+            os.close(fd)
 
     def _handle(self, msg, addr):
         k = msg.get("k")
@@ -288,6 +316,51 @@ class MockRemote:
         return {"lat": round(f["lat"] + 6 * math.cos(a) / 111320, 7),
                 "lon": round(f["lon"] + 6 * math.sin(a) / (111320 * math.cos(math.radians(f["lat"]))), 7),
                 "acc": 3.8, "q": 1, "sats": 9}
+
+
+def find_bridge(spec):
+    """The bridge's device: spec is paths or globs, space-separated; the first
+    match wins."""
+    for pat in spec.split():
+        hits = sorted(glob.glob(pat))
+        if hits:
+            return hits[0]
+    return None
+
+
+def read_lines(fd, quiet_s):
+    """Lines from fd (without the newline); None after quiet_s with no line.
+    Ends when the port goes away (USB unplugged). Overlong lines are dropped."""
+    buf = b""
+    while True:
+        if not select.select([fd], [], [], quiet_s)[0]:
+            buf = b""
+            yield None
+            continue
+        data = os.read(fd, 4096)
+        if not data:
+            return
+        buf += data
+        *lines, buf = buf.split(b"\n")
+        for line in lines:
+            if len(line) <= BRIDGE_LINE:
+                yield line
+        if len(buf) > BRIDGE_LINE:
+            buf = b""
+
+
+def open_serial(path):
+    """Open a serial port raw at 115200 (stdlib termios: no pyserial on the Pi)."""
+    import termios  # not on Windows; only the Pi has a bridge
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
+    a = termios.tcgetattr(fd)
+    a[0] = a[1] = a[3] = 0                     # raw: no echo, no line editing, no CR/LF changes
+    a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    a[4] = a[5] = termios.B115200
+    a[6][termios.VMIN], a[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSANOW, a)
+    termios.tcflush(fd, termios.TCIFLUSH)      # drop anything half-sent before we opened it
+    return fd
 
 
 def mock_key():

@@ -33,6 +33,16 @@
       "port": 8081
     },
     {
+      "name": "golf-map-nogps",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "server/gps_server.py",
+        "--port",
+        "8082"
+      ],
+      "port": 8082
+    },
+    {
       "name": "course-builder",
       "runtimeExecutable": "python",
       "runtimeArgs": [

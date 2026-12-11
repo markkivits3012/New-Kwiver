@@ -4,6 +4,257 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Now (Dec 10 2026, end of day)
+
+- `main` = GitHub `main` at 935dab9; the `course-delivery` branch is merged
+  and deleted. Only untracked: `courses/tashua-knolls/` (not part of this work).
+- **Pi:** runs 89fc3c4 (course updates + Wi-Fi). Hotspot join works there.
+  Since then only admin-site work and `pi/set-update-server.sh` changed;
+  send a new package once the admin site is hosted.
+- **Admin site:** hosting code and guide done ([HOSTING.md](HOSTING.md)),
+  never run on a real server. The Kwiver website's request API is done too
+  (935dab9; DELIVERY.md section 6), tested on the PC only. Waiting on the user: rent a VPS (Ubuntu 24.04 /
+  Debian 12, 2 GB), point the subdomain at it.
+- **Next, in order:** set up the VPS (`deploy/setup-admin.sh`), move the
+  library up, add an account; package to the Pi and
+  `set-update-server.sh https://<subdomain>`; pair the cart and download a
+  course over the hotspot. Also: a wrong Wi-Fi password once on the Pi.
+  Then make the website key (HOSTING.md step 5).
+- **Later:** the Kwiver website itself (owner accounts, pages that call the
+  API); nothing decided about it yet (where it runs, how owners sign up).
+
+## Course delivery over Wi-Fi (merged into `main`), Dec 10 2026
+
+### Where it stands
+
+- **Merged into `main`** on GitHub (PR #1, merge commit 563b41f, Dec 10):
+  d2050ad (cart id, pairing, check for updates, admin cart API), d5572bf
+  (admin Carts page), 89fc3c4 (Wi-Fi from the touch screen), ba78fb5
+  (worklog). Pull `main` on each PC.
+- **The Pi runs 89fc3c4** since Dec 10, updated over SSH (`kwiver.local`
+  reached from the work PC; backup `~/golfmap-backups/20261210-084425`). Its
+  code is all in `main` now, so packages from `main` keep it. The same
+  package is on the stick (E: on the work PC; D: there is a fixed disk).
+- **Checked on the Pi over SSH:** `golf-map-wifi.path` active,
+  `/run/golf-map` made by the service; a scan through `/api/wifi` ran the
+  root helper and nmcli and came back with the real networks (on "PG Wi-Fi",
+  internet yes, saved and new networks marked). The cart made its id
+  (`KW-MTFW-98VG`); no update server set.
+- **Dec 10: joining the phone hotspot from the touch screen works on the Pi**
+  (tested by the user; NetworkManager: "Marks iPhone" added and activated by
+  the helper as root, 08:51). At 08:56 the helper deleted the office "PG
+  Wi-Fi" profile with no join around it, i.e. Forget on the screen; to use
+  the office Wi-Fi again, join it there with its password. Not yet tried on
+  the Pi: a wrong password.
+- Design and decisions: [DELIVERY.md](DELIVERY.md) (admin site on a cloud
+  server with HTTPS; owners get accounts on a separate Kwiver website; carts
+  pair with a one-time 6-digit code; Check for updates only adds or updates).
+- Everything so far is **tested on the PC only** (simulator, browser at
+  800x480, an end-to-end script against a scratch admin library in
+  `builder/work/delivery-test` and cart state in `logs/delivery-test`;
+  `--mock-wifi` for Wi-Fi).
+
+### What's built
+
+- **Cart, course updates** (`server/updates.py`): id `KW-XXXX-XXXX` + secret
+  in `/var/lib/golf-map/cart.json`; pair with a code; Check for updates
+  downloads assigned, published courses (size and SHA-256 checked) into
+  `/var/lib/golf-map/courses/<id>/`, fsynced and swapped whole; a swap cut by
+  a power cut is undone at start. Downloaded courses win over USB ones
+  (`coursedir.use_downloads()`). Settings → **Updates** page; "Restart now"
+  only when the course on screen was updated. Needs `GOLFMAP_UPDATES_URL`
+  (commented in `golf-map.service`); unset, the page says no update server.
+- **Cart, Wi-Fi** (`server/wifi.py`, `pi/wifi_helper.py`,
+  `pi/golf-map-wifi.path/.service`): Settings → **Wi-Fi** (scan, join with a
+  password keyboard, rejoin saved, forget). The sandboxed server writes a
+  request in `/run/golf-map` (in memory); the root helper runs nmcli and
+  answers. `install.sh`/`update.sh` install and enable it.
+- **Admin site** (`builder/`): publish a course for carts
+  (`work/published/`), Carts page (paired carts with each course's state on
+  the cart, pairing codes, edit courses, unpair), Publish panel on each
+  course's Manage tab, and the cart API (`/api/cart/pair`, `/updates`,
+  `/courses/<id>.zip`). `coursepack.py` moved to `server/`.
+
+### Next: on the Pi
+
+1. (Done Dec 10 08:46: rebooted after the update; map server, kiosk and
+   Wi-Fi helper up, power 0x0, the Wi-Fi page was opened on the screen.)
+2. Settings → Wi-Fi: (done: list, phone hotspot joined.) Try a wrong
+   password once (the "wrong password?" message matches nmcli's English error
+   text, never seen for real). If nothing answers:
+   `systemctl status golf-map-wifi.path golf-map-wifi.service`,
+   `journalctl -u golf-map-wifi`.
+3. Course updates can't be tried on the Pi until the admin site is reachable
+   from it: either host it, or for a home test run `builder.py --bind 0.0.0.0`
+   on the PC and set `GOLFMAP_UPDATES_URL=http://<pc-ip>:8090` in a
+   `golf-map.service` drop-in (the work PC can't reach the Pi's network).
+   Watch: DNS/internet from the sandboxed service
+   (`RestrictAddressFamilies=AF_INET AF_INET6`), SD card space, download time
+   over a hotspot.
+
+### Not yet tested anywhere
+
+- HTTPS; a real power cut mid-install; the Wi-Fi helper's sandbox and
+  NetworkManager letting it act as root without a session (it should).
+- Known: after an admin unpairs a cart, the cart says "Paired" until its next
+  check fails with "Pair it first".
+
+### Hosting the admin site (Dec 10, ceb64e2, pushed)
+
+- Decided: a Linux VPS (provider not picked yet), a subdomain the user owns,
+  courses built on the server (one library). Guide: [HOSTING.md](HOSTING.md).
+- `builder.py --hosted`: no sign-up (`--add-user NAME` makes or resets an
+  account from the server's shell), `Secure` cookie, 10 wrong passwords per
+  address per 15 min, client address from Caddy's `X-Forwarded-For` (last
+  entry only), no "copy into repo", X-Frame-Options; course packages are now
+  streamed, not read into memory.
+- `deploy/setup-admin.sh <domain>` (apt python3, python3-pil, caddy; code to
+  `/opt/kwiver-admin`; sandboxed `kwiver-admin.service` as `kwiveradmin`,
+  state `/var/lib/kwiver-admin`; Caddyfile with automatic HTTPS; re-run to
+  update). `pi/set-update-server.sh <url>|off` writes the cart's drop-in.
+- Tested on the PC: hosted-mode checks (sign-up refused, cookie flags, lockout,
+  spoofed X-Forwarded-For ignored, --add-user) and the delivery end-to-end
+  script with streamed downloads. **Not tested:** setup-admin.sh and the
+  service unit on a real Debian/Ubuntu (no WSL/Docker on the work PC; syntax
+  only), Caddy/Let's Encrypt, set-update-server.sh on the Pi, course builds
+  under the service's sandbox.
+- Next: rent the VPS, point the subdomain at it, follow HOSTING.md.
+
+### Kwiver website request API (Dec 10, 935dab9, pushed)
+
+- The admin site has the API the separate Kwiver website calls (server to
+  server, `Kwiver-Site` key from `--new-site-key`): published courses, make /
+  list / cancel an owner's requests, the owner's carts. Requests name a paired
+  cart (approve adds the courses) or a new cart (approve makes a week-long
+  pairing code the website shows; pairing marks the request "paired" and ties
+  the cart to the account). Carts page: *Requests from the Kwiver website*,
+  Approve (pick courses) / Decline (reason). Spec: DELIVERY.md section 6;
+  key: HOSTING.md step 5.
+- Tested on the PC: 31 API checks (key, isolation between accounts, limits,
+  approve to code, pair, approve to a paired cart, decline, cancel, restart)
+  and the Carts page in the browser (approve from the page, answered
+  requests, codes). Not tested: a real website calling it, over HTTPS.
+
+### Later
+
+- The Kwiver website itself: owner accounts and the pages that call this API.
+
+## Course admin site (builder/), Nov 22 2026
+
+- The course builder is now the **Kwiver Golf course admin site** (navy and
+  light blue, logos in `builder/Images/`). It keeps a **shared course library**
+  in `builder/work/courses/<id>/` (gitignored, per PC): build from OSM, import
+  from the repo or a `.zip`, preview hole by hole, scorecard editor with card
+  photos (photos stay on the site), **keep-out areas** drawn on the map,
+  download / copy into `courses/`, delete (to `builder/work/trash/`). Docs:
+  BUILDING.md, "course admin site".
+- Keep-out areas: `"nogo"` in `course.json` → `build_course.py` copies them
+  into `course.js` (top-level `nogo`, not `features`: the cart app crashes on
+  unknown feature layers) → `server/keepout.py` blocks them (code 11, cart
+  paths included). Saving reruns `build_course.py` + `build_routes.py` offline.
+- Accounts: `builder/work/users.json` only exists on the PC where you
+  registered. Another checkout starts empty ("wrong user name or password").
+  Copy `builder/work/` across.
+- Tested on the PC (API script + headless Chrome screenshots): import,
+  scorecard save/validation, photos, drawing an area, routes rebuilt round it,
+  KeepOut refuses a spot inside it, adopt old build, zip import, delete.
+- **Not yet tested:** a fresh OSM build all the way through the new code (old
+  builds were added to the library instead); a course with keep-out areas on
+  the Pi (the cart's own trolley/routes there).
+- **Scorecard reading from photos** (`builder/cardreader.py`, Claude Opus 5.5,
+  structured output, server-side refusal fallback on): fills the grid unsaved
+  for a person to check. Needs `python -m pip install anthropic` and
+  `ANTHROPIC_API_KEY` on the PC. Tested only against a stand-in SDK (request
+  shape, image shrinking, range checks, error messages, page); **not yet run
+  against the real API or a real card photo.**
+- **Cart routes use each hole's own path, else the middle of its fairway**
+  (Nov 22, `server/keepout.py`, `server/routes.py`, `tools/build_routes.py`).
+  Before: rough was only 1.6x the path's cost, paths took slope cost, routes
+  were straightened off the path, fairways were avoided, and any hole's path
+  would do (Tashua hole 1 drove hole 9's path). Now each path cell belongs to
+  the nearest hole line (`KeepOut.owners()`); costs: own path line 1.0, band
+  1.25, middle of the hole's fairway 1.8, fairway 2.2, rough 3.5, another
+  hole's path x2; aim-target stops sit on the hole's own path when within
+  40 m. Fairway crossings are no longer flagged. Tashua: 65% of driving on
+  the hole's own path, 7% mid-fairway, 9% rough; routes 10% shorter. All repo
+  and library routes rebuilt (none were approved). Checked on the PC (route
+  maps, mock trolley); **not yet driven on a course.**
+- **Routes follow the mapped paths exactly** (Nov 22): `PathNet` in
+  `server/keepout.py` turns the OSM cart paths into a graph; after the grid
+  plan, every stretch along a path is replaced by the mapped line between
+  where the route joins and leaves it. Tee and green-side stops now sit on the
+  hole's own path (within 25 m). Tashua: 71% of driving exactly on a path line
+  (was 6%), 19% deliberately off path; library tashua-knolls hole 1 matches
+  the grey path end to end. Left: where OSM has path pieces that don't join
+  (e.g. knolls hole 16 by the tee) the route runs between them.
+- **Cart stop editor** (Nov 22): Preview tab, per hole, Set/Auto for the tee
+  stop and the green-side stop; saved as `"stops"` in course.json -> course.js
+  -> `Spots` (`server/routes.py`), so routes and live trolley commands use
+  them; checked with the cart's KeepOut before saving. Tested on the PC
+  (headless Chrome: set, refuse a stop on a green, save, routes rebuilt from
+  the new stop). Next: mark the real stops on the library courses.
+- Library `tashua-knolls` (fresh OSM build) can't plan 7 of 55 legs (11 green
+  to 14 tee): OSM has the 12/13 path loop but no path joining it to the rest,
+  and the ground between is trees/steep, so 12-13 are cut off. (The repo's
+  Tashua has a GPS track that bridges it.) **Fix: draw the real link** in Map
+  edits. Tested on a copy with a test link: 55/55 planned. Note: the nearest
+  OSM path east of the loop runs outside the course boundary, so a link must
+  go to a path inside it.
+- **Map edits tab** (Nov 22): "Draw a cart path" (course.json `"paths"` ->
+  course.js cartpath features with `"drawn": true`; clicks snap onto paths)
+  next to keep-out areas; one save, one rebuild. **Water fix**: mapped path
+  line cells are no longer blocked by greens, tees, bunkers, water or their
+  buffers (`server/keepout.py`); only keep-out areas and the course boundary
+  close a path.
+- Known: path ownership is by nearest hole line, so a path can count as the
+  neighbouring hole's (library knolls hole 12 drives mid-fairway beside a
+  path that seems to be matched to 13).
+- **Multi-course sites** (Nov 22, Bethpage): OSM has one golf course with 5
+  courses, hole refs "Black - 1". `build_course.py` now reads trailing-number
+  refs, stops with `COURSES: [...]` when a site holds several and none is
+  picked, and trims the boundary to one course's holes with `"clip": true`.
+  The admin site shows **Build <name>** buttons on such a failed build
+  (`/api/jobs/<id>/split`, reuses the OSM download). `tools/netfetch.py`
+  retries OSM/USGS downloads. Tested: Bethpage Black builds course.js
+  correctly (18 holes, par 71, 7,434 yd); aerial/terrain **not yet**: the USGS
+  NAIP image service was down (HTTP 504 even for a 256 px request) on Nov 22.
+- **Routes ran 2-5 m beside the path** (Nov 23, Bethpage Blue hole 1): the
+  swap to the mapped line only snapped within 5 m, but the path band's edge
+  cells sit up to ~6 m out, so a run ending there kept the grid's zigzag.
+  `SNAP_M` 5 -> 7 (`server/keepout.py`). Bethpage Blue: 98% exactly on a path
+  line (was 85%); every library course improved, none lost a route. Library
+  routes rebuilt; **repo `courses/*` routes not yet rebuilt.** Hole 1's first
+  aim stop stays 20 m off the path: the path is 43 m from the target (limit
+  40 m) and is matched to hole 10.
+- **Middle of the fairway as the fallback** (Nov 23): already in the planner,
+  but at 1.8/m vs fairway 2.2 routes often cut across the fairway. `COST_CENTRE`
+  1.8 -> 1.4 (still above the path band's 1.25, so a path always wins).
+  Patterson hole 2: middle 19% -> 45%, fairway 31% -> 7%; routes ~1% longer.
+  Where the hole line crosses water or trees (Patterson 3, 7) the route must
+  use the rough. Library routes rebuilt. Bethpage Blue holes 2-3: 4 legs
+  can't be planned (already so before these changes; not yet looked into).
+- **Cart routes drawn by hand** (Nov 23): Preview tab, "Cart routes" per
+  hole: Draw / Undo / Finish / Auto, clicks on a path follow it
+  (`m.pathBetween` in `map.js`). Saved as `"routes"` in course.json
+  (`/api/courses/<id>/routes`, ends must be at the stops, no keep-out
+  areas) -> `build_routes.py` uses them instead of planning, approved
+  (`"hand": true`), flags ground the planner avoids ("drawn over water for
+  12 m"); back to proposed if a stop later moves > 15 m. routes.json now also
+  lists every leg (`legs`) and stop (`spots`), planned or not. Tested on a
+  copy of Patterson (headless Chrome: draw, path following, save, rebuild,
+  Auto, revert; API validation; `RouteLibrary.chain` returns the drawn
+  route). **Not yet driven on the cart.** Bethpage Blue's unplanned legs
+  (holes 2-3) still can't be drawn: the hole 2 target stop and hole 3 tee
+  stop have no position (no free ground near them).
+- **Whole-hole route drawing** (Nov 24): "Draw whole hole" hides the
+  hole's planned routes and chains Draw through every leg (Skip / Cancel);
+  "Auto whole hole" puts them all back to planned. Fix: a saved hand route
+  whose stop has since moved (> 15 m) no longer makes every route save fail
+  with "start and end the route at its stops" (library Patterson's h03 did).
+  Tested on a copy of Patterson hole 5 (headless Chrome: draw 4 legs, save,
+  rebuild approved, Auto whole hole, save, planned again). Not on the cart.
+- Next: **delivering course files to carts** (the Carts page is a placeholder).
+
 ## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026
 
 - Decision: the wheels are driven by a NodeMCU (ESP8266), not the Pi's GPIO,
@@ -20,9 +271,109 @@ what's next). Details belong in the docs it links to; keep this short.
 - The Pi is reachable at home over Ethernet (`ssh fampi@192.168.6.65`, or
   `kwiver.local`); the hotspot only uses Wi-Fi, so both work at once.
 
-## Handheld remote (ESP32-S3), Nov 6–16 2026
+## GPS on the GPIO header, Nov 25 2026
+
+- The USB 3 ports' noise drowns the cart's GPS (Beitian BK-880), so it moves to
+  the GPIO header. The Elecrow screen covers pins 1-26; pins 27-40 have two
+  Pi 4 UARTs: **UART5 = GPS** (GPS TX -> pin 33 GPIO13, GPS RX -> pin 32
+  GPIO12, GND pin 34; 5 V from the enclosure's power module, grounds shared)
+  and **UART2 (pins 27/28, GPIO0/1) kept for the radio bridge** (needs
+  `force_eeprom_read=0`, its UART firmware and a server change; not done yet).
+- `pi/gpio-serial.sh`: `dtoverlay=uart5`, udev symlink `/dev/gps-uart` by the
+  UART's address (fe201a00.serial), gpsd DEVICES. `install.sh` prefers
+  `/dev/gps-uart` and never picks an Espressif board as the GPS.
+- Status: script run on the Pi; see below for whether the GPS gets a fix.
+- **Dec 4: the bridge board becomes an ESP32-S3-DevKitC-1 N16R8** (external
+  antenna). Firmware now writes every line to a GPIO UART for the Pi (S3:
+  GPIO17 TX / GPIO18 RX; C3: 21/20) as well as USB, and reads T lines from
+  either. Flashed on the S3 by its UART port (CH343): runs, MAC
+  30:30:F9:1F:C1:CC; remote not heard yet (it wasn't on). Wiring in
+  bridge/README.md.
+- **Dec 4: Pi side for the wired bridge written, not yet run on the Pi** (it was
+  off the network). `gpio-serial.sh` adds `dtoverlay=uart2`,
+  `force_eeprom_read=0` (pins 27/28 are the HAT EEPROM's) and
+  `/dev/golfmap-bridge` (fe201400.serial). `server/remote.py` tries
+  `/dev/golfmap-bridge` then USB Espressif; a UART is always there, so the
+  bridge counts as connected only while lines arrive (25 s quiet = "Radio
+  bridge not connected"). Service: `DeviceAllow=char-ttyAMA`. PC test with a
+  faked port passed; the simulator still links the mock remote.
+- **Dec 5-6: on the Pi.** `gpio-serial.sh` run: `/dev/golfmap-bridge` ->
+  ttyAMA2, `/dev/gps-uart` -> ttyAMA5. A reboot right after the Dec 5 update
+  left `golf-map.service` empty (masked): `update.sh` and `gpio-serial.sh` now
+  `sync` first (41c1d27, from the home PC). Updated over SSH on Dec 6.
+- **Dec 6: the wired bridge works, and the remote is Linked** (S3 bridge on
+  UART2, remote's heartbeats reach the map server). On the way:
+  - The S3 boot-looped on the power module's 5 V (red LED on, green LED
+    flickering fast, nothing on its UART): a weak supply. Fixed with another
+    supply; its ground must also join the Pi's, or no data gets through.
+  - **No ESP-NOW frame got through between any two boards on channel 11, even
+    side by side** (remote, C3, S3; `T <mac> test` from a bridge: sent, never
+    delivered). Same firmware worked on Nov 25. Channel 1: at once. So
+    `espl::CHANNEL` is now 1, and the remote's `STATUS` and the bridge's note
+    print the radio's real channel. If the cart goes silent on the course,
+    try another channel (flash both).
+- **Dec 6: the GPS on UART5 reaches gpsd.** The BK-880 talks at **115200**, and
+  gpsd sat at 9600 hearing nothing (it doesn't find the speed on this UART):
+  `gpio-serial.sh` now sets `GPSD_OPTIONS="-n -s 115200"` (`GPS_BAUD=` for
+  another speed) and `install.sh` keeps it. gpsd: TPV and SKY every second,
+  mode 1 (no fix, indoors), the map server sees the device. The S3 on the
+  enclosure's new supply: Linked, every reply delivered.
+- **Dec 6, OPEN: the touchscreen doesn't respond at all, and the Pi is
+  under-voltage.** Start here.
+  - Software is fine: `dtoverlay=ads7846,cs=1,penirq=25,...` still in
+    config.txt, driver loaded, "ADS7846 Touchscreen" is `/dev/input/event4`,
+    SPI active. The UART lines added on Dec 5 use other pins.
+  - The controller's pen-down line (GPIO25, header pin 22) is **stuck low**
+    (= pressed) from boot, also with the Pi's pull-up off; 0 pen interrupts
+    (`grep ads7846 /proc/interrupts`), no events. Reseating the screen on the
+    header changed nothing.
+  - `vcgencmd get_throttled` = **0x50005**: under-voltage and throttled right
+    now. The Pi is on the enclosure's power module, the one that boot-looped
+    the S3 that morning; the GPS was added to its load since.
+  - **Do first:** power the Pi from a known-good 5 V 3 A USB-C supply, screen
+    left as it is. Then `vcgencmd get_throttled` (want 0x0 after a reboot),
+    `pinctrl get 25` (want `hi` untouched, `lo` while pressing) and touch.
+    Works: the module or its leads to the Pi are the fault (thin or long
+    wires, weak connector, not enough current for Pi + screen + GPS).
+  - Still stuck with good power: look for something pressing on the panel
+    (bezel, a wire trapped behind it), a strand touching pin 22, or the new
+    connectors on pins 27-34 keeping the screen's header from seating; try
+    with those wires off. Last, the screen's touch controller itself.
+  - Not known: whether touch still worked after the Dec 5 changes and before
+    the Dec 6 wiring.
+- **Dec 9: Linked again.** Pi power now `0x0` (touch not rechecked). Two
+  faults: the bridge sent nothing on UART2 until its wires were reseated (the
+  Pi rebooted then and came back at 192.168.1.250; use `kwiver.local`), and
+  the remote was running the **old Wi-Fi firmware** (`STATUS`: `ssid=… ch=11
+  ap=1`), so it never spoke ESP-NOW. Reflashed `remote/` from main over USB
+  (COM16); pairing kept, `bridge=3030f91fc1cc linked=1`. Before flashing the
+  remote from any PC, pull first.
+- **Next, after that:** take it outside: a fix (`cgps -s`, the map's GPS dot),
+  and whether the GPS is clean now it's off USB; the remote's range on the
+  course.
+
+## Handheld remote (ESP32-S3), Nov 6–23 2026
 
 ### Where it stands
+
+- **Nov 23: the link moves from Wi-Fi to ESP-NOW through a radio bridge.**
+  The Pi's Wi-Fi chip couldn't hold the remote either way round: as a client
+  its joins timed out (remote's LOG: "pi joined", "pi left" 4 s later, over and
+  over; Pi: ASSOC-REJECT status 16) and links that formed dropped every few
+  seconds; full transmit power didn't help, and the Pi's Wi-Fi ended up stuck
+  scanning. Now: an ESP32-C3/S3 on the Pi's USB ([bridge/](bridge/README.md))
+  talks ESP-NOW to the remote on channel 11 and passes whole signed messages
+  to the Pi as serial lines; `server/remote.py` reads it (stdlib termios,
+  `/dev/serial/by-id/*Espressif*`); the service sandbox allows ttyACM;
+  `pi/hotspot.sh` became `pi/pair-remote.sh` (key only, `PAIR <key>`; removes
+  the old Wi-Fi profile and timer). The Pi's serial reading was tested on the Pi
+  against a fake port. **Nov 25: flashed on the boards.** Bridge = ESP32-C3
+  SuperMini (MAC AC:27:6E:F4:E7:2C); the remote's signed hellos reach it over
+  ESP-NOW and come out on USB as `R` lines. Not yet tried: the bridge on the
+  Pi (the full link, *Linked*), range. Both boards stayed in the bootloader
+  after esptool's reset: tap RESET (BOOT not held) after flashing. The C3
+  also boot-looped with its factory firmware until flashed in download mode
+  (hold BOOT, tap RESET).
 
 - **Nov 20: new screen layout, flashed on the board** (c10314f). Score: header
   bar (green and flag, hole, par, "+4 thru 6 (28)"), a big score between
@@ -49,9 +400,9 @@ what's next). Details belong in the docs it links to; keep this short.
 
 ### Next
 
-1. Flash `main` to the remote, update the Pi from USB, then
-   `sudo bash tashua-golf-map/pi/hotspot.sh <stick>` (keeps name, password and
-   key, so no re-pair) and check *Linked*, STOP, Score and GPS screens.
+1. Flash `bridge/` to an ESP32-C3 or S3 and plug it into the Pi; flash `main`
+   to the remote; update the Pi, then `sudo bash tashua-golf-map/pi/pair-remote.sh`
+   (keeps the key, so no re-pair) and check *Linked*, STOP, Score and GPS screens.
 2. At the course: a range test (how far from the cart before it drops from
    *Linked*).
 3. Not yet tested: STOP against a real trolley, battery % against a real
@@ -67,6 +418,16 @@ what's next). Details belong in the docs it links to; keep this short.
   Wi-Fi). Use the Pi's keyboard or Ethernet; `sudo bash pi/hotspot.sh off`
   undoes it. Alt+F4 leaves the kiosk; `setsid /opt/tashua-golf-map/kiosk.sh
   >/dev/null 2>&1 &` brings the map back without a reboot.
+- **Two ESP-NOW boards side by side that hear nothing, same channel:** the
+  channel is swamped (channel 11, Dec 6). Change `espl::CHANNEL`, flash both.
+- **An ESP32 with its red LED on but silent, green LED flickering:** it's
+  restarting over and over on a weak 5 V. Try USB power to prove it.
+- **gpsd has the device but no data, ever:** wrong speed. gpsd holds the port,
+  so stop it (`systemctl stop gpsd.socket gpsd`) and `cat` the port at each
+  speed after `stty -F /dev/gps-uart <speed> raw`; then `gpsd -s <speed>`.
+- **Anything odd on the Pi (dead touch, a board restarting): check power
+  first.** `vcgencmd get_throttled`: anything but 0x0 means the 5 V sagged
+  (bit 0: right now).
 - `rmmod brcmfmac` to reset the Pi's Wi-Fi chip left it without Wi-Fi until a
   reboot. Don't.
 - `pio device monitor` doesn't echo typing: use `--echo`; paste with a

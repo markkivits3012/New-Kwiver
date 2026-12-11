@@ -12,7 +12,8 @@ building the package, installing on the Pi, picking the course and fixing touch.
 ## Quick start on the Pi
 
 1. Raspberry Pi OS **with desktop** (Bookworm or later) on the Pi 4, touchscreen
-   working, USB GPS plugged in. Internet is needed **only during install** (apt packages).
+   working, GPS plugged in (USB, or on the GPIO header: run `sudo bash pi/gpio-serial.sh`
+   after install). Internet is needed **only during install** (apt packages).
 2. Copy this whole folder to the Pi (USB stick or `scp`), then:
 
    ```bash
@@ -52,8 +53,9 @@ app falls back to drawn shapes.
 - **Right panel:** hole number, par and yardage, plus yards to the back, center
   and front of the green from the cart. With no GPS fix it measures from the tee.
   With clubs in **My Bag**, a club is suggested under the Center number: the
-  shortest club whose carry reaches the pin (within 3 yd), else the longest.
-  None is shown inside 20 yd.
+  shortest club whose carry reaches the next shot's target (within 3 yd), else
+  the longest. The target is the nearest aim point still ahead of you (shown as
+  "3 wood · aim 230"), else the pin. None is shown inside 20 yd.
 - **Tap the map:** yards from the cart to that spot and from the spot to the pin.
   Tap the marker again to clear it.
 - **Aim targets** (white rings) show yards from the cart.
@@ -87,8 +89,9 @@ app falls back to drawn shapes.
   Scores are saved on the Pi as you go, so a power cut doesn't lose them.
   Scores can also be entered on the handheld remote's Score screen; they land
   here within a second or two ([remote/README.md](remote/README.md)).
-  **Past rounds** lists finished rounds, newest first, from every course; tap
-  one to see its card. They're kept in `/var/lib/golf-map/rounds.jsonl` on the Pi.
+  **Past rounds** lists finished rounds, newest first, from every course, six to
+  a page; tap one to see its card. The bin on a round deletes it (after a
+  confirm; it can't be undone). They're kept in `/var/lib/golf-map/rounds.jsonl` on the Pi.
 - **Settings:** GPS details (fix, satellites, accuracy, position), the handheld
   remote (link, last seen, its GPS fix, distance from the cart, battery; see
   [remote/README.md](remote/README.md)) and the trolley link. **Touch calibration** is here too.
@@ -139,9 +142,21 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --trolley-speed
   the recorded cart route stay open even under trees. The 20% limit is a
   placeholder until Mark says what the trolley can climb (`STEEP_PCT` in
   `server/keepout.py`).
-- Planned routes stay on cart paths and rough, climb gentle slopes rather than
-  steep ones, and only cross a fairway when there's no way round. Of the 18
-  tee-to-tee routes, only 16 → 17 does, for 30 m.
+- Areas drawn in the course admin site (`"nogo"` in `course.json`) are
+  refused too, cart paths included.
+- Planned routes use **the hole's own cart path** where there is one (each
+  stretch of path belongs to the nearest hole line within 50 m; farther ones,
+  like connectors, belong to every hole). Where the hole has no path, the
+  cart drives **up the middle of the fairway** along the hole line, then
+  anywhere on the fairway. Rough and other holes' paths are the last choice.
+  Where a route runs along a path it follows the mapped OpenStreetMap line
+  exactly (paths that stop within 6 m of another are joined to it). The tee
+  and green-side stops sit on the hole's path when it runs within 25 m, and
+  each aim target's within 40 m; else beside the tee, green or fairway. Off the path, routes climb gentle slopes
+  rather than steep ones. Costs: `COST_*` in `server/keepout.py`; after
+  changing them, rebuild the routes (`tools/build_routes.py --course <id>`).
+  Live trolley commands without an approved route plan without knowing the
+  hole, so every path counts as the cart's own there.
 - **Link loss:** the screen sends a heartbeat every second. If it stops for 3 s
   while driving, the trolley stops and **stays stopped** until a new command.
 - Every command, accepted or refused, is logged to `logs/trolley-commands.jsonl`
@@ -199,14 +214,18 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `BUILDING.md` | Short guide: add a course, build the package, install, pick the course, fix touch |
 | `courses/whitney/` | Whitney Farms: the same files as Tashua's, for `--course whitney` |
 | `tools/new_course.py`, `tools/build_all.py` | Start a course from OSM; build all its data in one go |
-| `builder/`, `tools/import_course.py`, `tools/coursepack.py` | Course builder web page (PC only); import its course files; the `.zip` format |
+| `builder/`, `tools/import_course.py`, `server/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
 | `app/touchtest.html`, `pi/set-touch.sh` | Touch calibration page and the script that applies it |
 | `pi/set-course.sh` | Picks the course the Pi shows |
+| `pi/gpio-serial.sh` | GPS and radio bridge on the GPIO header instead of USB (the USB 3 ports' noise drowns the GPS): GPS on UART5 (pins 32/33/34, `/dev/gps-uart` for gpsd, at 115200 baud; another speed: `sudo GPS_BAUD=9600 bash pi/gpio-serial.sh`), bridge on UART2 (pins 27/28/30, `/dev/golfmap-bridge`) |
 | `tools/make_test_course.py` | Builds a made-up test course from `courses/<id>/course-def.json` |
 | `app/menus.js`, `server/store.py` | Menu, Score and Settings screens; saved course, handicap, tees and rounds (`/var/lib/golf-map/` on the Pi) |
 | `pi/update.sh`, `tools/make_update.py` | Update the Pi from a USB stick, no internet needed |
+| `server/updates.py`, [DELIVERY.md](DELIVERY.md) | Course updates over Wi-Fi from the course admin site (in progress): the cart's id, pairing code, Settings → Course updates |
+| `server/wifi.py`, `pi/wifi_helper.py`, `pi/golf-map-wifi.*` | Settings → Wi-Fi: join a network from the touch screen (a root helper runs nmcli for the sandboxed server; `--mock-wifi` on a PC) |
 | `remote/` | Handheld remote: ESP32-S3 firmware (PlatformIO), [PROTOCOL.md](remote/PROTOCOL.md), flashing and pairing |
-| `server/remote.py`, `pi/hotspot.sh` | The Pi's side of the remote: UDP listener (plus `--mock-remote`), and joining the remote's Wi-Fi plus the pairing key |
+| `bridge/` | Radio bridge: an ESP32 on the Pi's USB that carries the remote's link over ESP-NOW ([README](bridge/README.md)) |
+| `server/remote.py`, `pi/pair-remote.sh` | The Pi's side of the remote: reads the bridge over serial, wired to UART2 or on USB (plus `--mock-remote` over UDP), and the pairing key |
 | `server/coursedir.py` | Where each course's files live (`--course`; Tashua is the default) |
 | `app/view3d.js`, `app/terrain3d/` | 3D view (WebGL) and its lidar heightmaps |
 | `tools/fetch_elevation.py` | Downloads the heightmaps for the 3D view |
@@ -264,10 +283,12 @@ halfway, green, back). If an OSM hole line stops short of its green,
 `build_course.py` extends it to the unclaimed green ahead and prints a WARNING.
 `make_package.py` ships every course marked `"share": true`.
 
-**Course builder** (`builder/`): the same pipeline behind a web page on the
-PC. Sign in, search a course by name, press Build, and download it as a course
-file (`<id>.zip`); `tools/import_course.py` puts it in `courses/<id>/`. See
-[BUILDING.md](BUILDING.md), "Course builder".
+**Course admin site** (`builder/`): the same pipeline behind a Kwiver Golf
+web page on the PC, with a shared course library. Build a course by name,
+preview it hole by hole, add its scorecard (and photos of the card), draw
+areas the cart must keep out of, then download it as a course file
+(`<id>.zip`) or copy it straight into `courses/<id>/`. See
+[BUILDING.md](BUILDING.md), "course admin site".
 
 **Fairchild Wheeler Red and Black** (Fairfield, CT; built 2026-10-30): one
 OSM golf course with two 18-hole layouts, split by `hole_tags` (see

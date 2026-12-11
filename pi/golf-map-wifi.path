@@ -1,0 +1,12 @@
+# Wi-Fi from the cart's touch screen: the map server (sandboxed, user golfmap)
+# writes a request here and pi/wifi_helper.py answers it as root.
+# Installed by pi/install.sh and pi/update.sh.
+[Unit]
+Description=Wi-Fi requests from the cart map screen
+
+[Path]
+PathExists=/run/golf-map/wifi-request.json
+Unit=golf-map-wifi.service
+
+[Install]
+WantedBy=multi-user.target

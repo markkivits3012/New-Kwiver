@@ -22,9 +22,12 @@ apt-get update
 apt-get install -y gpsd gpsd-clients python3 curl
 apt-get install -y chromium-browser || apt-get install -y chromium
 
-echo "== gpsd (USB GPS)"
+echo "== gpsd"
 GPS_DEV=""
-for d in /dev/serial/by-id/* /dev/ttyACM0 /dev/ttyUSB0; do
+# /dev/gps-uart: GPS on the GPIO header (pi/gpio-serial.sh). Espressif = the
+# remote's radio bridge, never a GPS.
+for d in /dev/gps-uart /dev/serial/by-id/* /dev/ttyACM0 /dev/ttyUSB0; do
+  case "$d" in *Espressif*) continue ;; esac
   [ -e "$d" ] && { GPS_DEV=$d; break; }
 done
 # No GPS plugged in right now: keep the device an earlier install (or someone)
@@ -33,10 +36,12 @@ done
 if [ -z "$GPS_DEV" ] && [ -f /etc/default/gpsd ]; then
   GPS_DEV=$(sed -n 's/^DEVICES="\(.*\)"/\1/p' /etc/default/gpsd)
 fi
+# Keep the options too: pi/gpio-serial.sh sets the GPS's speed there.
+GPS_OPTS=$(sed -n 's/^GPSD_OPTIONS="\(.*\)"/\1/p' /etc/default/gpsd 2>/dev/null || true)
 cat > /etc/default/gpsd <<EOF
 # Written by tashua-golf-map pi/install.sh
 DEVICES="$GPS_DEV"
-GPSD_OPTIONS="-n"
+GPSD_OPTIONS="${GPS_OPTS:--n}"
 USBAUTO="true"
 EOF
 systemctl enable --now gpsd.socket
@@ -52,9 +57,24 @@ chown -R root:root "$DEST"
 chmod -R u=rwX,go=rX "$DEST"   # service user can read, not write
 
 echo "== map server service"
+# The remote's radio bridge is a USB serial (ttyACM) device. Its driver must be
+# loaded before the server starts, or the sandbox's DeviceAllow=char-ttyACM finds
+# no such device type and a bridge plugged in later stays blocked.
+echo cdc_acm > /etc/modules-load.d/golf-map.conf
+modprobe cdc_acm 2>/dev/null || true
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
 systemctl daemon-reload
 systemctl enable --now golf-map.service
+
+echo "== Wi-Fi helper (Settings > Wi-Fi on the screen)"
+install -m 0644 "$SRC/pi/wifi_helper.py" "$DEST/wifi_helper.py"
+for u in golf-map-wifi.path golf-map-wifi.service; do
+  install -m 0644 "$SRC/pi/$u" "/etc/systemd/system/$u"
+done
+sync
+systemctl daemon-reload
+systemctl enable --now golf-map-wifi.path
+echo "   golf-map-wifi.path: $(systemctl is-active golf-map-wifi.path)"
 
 echo "== kiosk browser at login for $DESKTOP_USER"
 install -m 0755 "$SRC/pi/kiosk.sh" "$DEST/kiosk.sh"

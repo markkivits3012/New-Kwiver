@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="340" viewBox="0 0 120 340">
+  <title>Kwiver Golf tee and ball (single colour)</title>
+  <circle cx="60" cy="50" r="46" fill="#16264A"/>
+  <path d="M5 125 H115 L75 170 V310 L60 340 L45 310 V170 Z" fill="#16264A"/>
+</svg>

@@ -150,6 +150,36 @@ class Store:
             pass
         return out[::-1][:MAX_ROUNDS]
 
+    def delete_round(self, body):
+        """Take one finished round out of rounds.jsonl: {"started", "finished"},
+        the round's own timestamps. Replies with the rounds left, newest first."""
+        key = (body.get("started"), body.get("finished"))
+        if not all(isinstance(k, str) and 0 < len(k) <= 40 for k in key):
+            return False, "Bad round."
+        with self._lock:
+            try:
+                with open(self._path("rounds.jsonl"), encoding="utf-8") as f:
+                    lines = f.readlines()
+            except OSError:
+                lines = []
+            for i in range(len(lines) - 1, -1, -1):  # newest first, like the list
+                try:
+                    r = json.loads(lines[i])
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and (r.get("started"), r.get("finished")) == key:
+                    break
+            else:
+                return False, "That round is already gone."
+            del lines[i]
+            tmp = self._path("rounds.jsonl.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.writelines(lines)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self._path("rounds.jsonl"))
+        return True, self.rounds()
+
     # ---- my bag: club -> carry yards -------------------------------------------------
     def bag(self):
         b = self._read("bag.json")

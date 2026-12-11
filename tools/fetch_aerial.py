@@ -26,6 +26,7 @@ from PIL import Image, ImageEnhance, ImageFilter
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import coursedir  # noqa: E402
+import netfetch  # noqa: E402
 OUT = os.path.join(ROOT, "app", "aerial")  # set per --course in main()
 COURSE = coursedir.DEFAULT
 SERVICE = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage"
@@ -78,8 +79,7 @@ def fetch_layer(margin_m, max_px, grid, prefix):
         "bandIds": "0,1,2", "interpolation": "RSP_BilinearInterpolation", "f": "image",
     })
     req = urllib.request.Request(f"{SERVICE}?{q}", headers={"User-Agent": "tashua-golf-map/0.1"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        data = r.read()
+    data = netfetch.get(req)
     img = Image.open(io.BytesIO(data)).convert("RGB")
     print(f"downloaded {len(data) / 1e6:.1f} MB, {img.size[0]} x {img.size[1]}")
 

@@ -1,9 +1,9 @@
 // Menu (course and tees), Score (handicap, hole-by-hole score, past rounds) and
-// Settings (GPS and remote status, My Bag) screens, the banner that offers to
+// Settings (GPS and remote status, My Bag, Wi-Fi, Course updates) screens, the banner that offers to
 // switch course when the GPS is at another installed course, and the club
 // suggestion under the Center yardage. Talks to the server's /api/courses,
 // /api/course, /api/courses/hidden, /api/player, /api/round, /api/rounds and /api/bag (store.py),
-// and /api/remote and /api/screen (remote.py);
+// /api/remote and /api/screen (remote.py), /api/wifi (wifi.py) and /api/updates (updates.py);
 // reads the map's state through window.APP (end of app.js).
 (function () {
   "use strict";
@@ -15,7 +15,7 @@
   const DETECT_EVERY_MS = 20000;
   const SAVE_DELAY_MS = 400;   // score taps are saved after this pause
   const SCORE_IDLE_MS = 15000; // Score / Past rounds untouched this long: back to the map
-  const HIST_PAGE = 4;         // past rounds listed per page
+  const HIST_PAGE = 6;         // past rounds listed per page
   const COURSE_PAGE = 4;       // courses listed per page on the Menu
   const FIND_LEN = 20;
   const CLUBS = ["Driver", "3 wood", "5 wood", "7 wood", "2 hybrid", "3 hybrid", "4 hybrid", "5 hybrid",
@@ -35,12 +35,14 @@
   let teeSets = A.mapTeeSets(); // [{name, frac, yards[], color?, rating?, slope?, est?}]
   let tee = 0;                 // index into teeSets
   let round = null;            // {course, tee, hcp, scores: [n or null per hole]}
-  let open = null;             // "menu" | "score" | "history" | "settings" | "bag" | null
+  let open = null;             // "menu" | "score" | "history" | "settings" | "bag" | "wifi" | "updates" | null
   let sel = 0;                 // hole picked on the score screen
   let history = null;          // /api/rounds: finished rounds, newest first
   let histSel = 0, histPage = 0;
   let bag = { clubs: {} };     // /api/bag: {club: carry yards}
   let remote = null;           // /api/remote: the handheld remote's link, while Settings is open
+  let upd = null;              // /api/updates: cart id, pairing, download progress, while Course updates is open
+  let pairBuf = "";
   let lastDetect = 0;
   const dismissed = {};        // courses the golfer said "not now" to
 
@@ -234,7 +236,8 @@
   document.addEventListener("pointerdown", armIdle, true);  // any touch counts as activity
   function draw() {
     if (!open) return;
-    $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag" }[open];
+    $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag",
+      wifi: "Wi-Fi", updates: "Course updates" }[open];
     const stop = A.trolley() ? `<button class="tbtn stop" data-act="stop">STOP</button>` : "";
     const back = (to, label) => `<button class="chipbtn" data-act="${to}">‹ <b>${label}</b></button>`;
     const [tools, body] = {
@@ -243,6 +246,8 @@
       history: () => [back("btnscore", "Score"), historyHtml()],
       settings: () => ["", settingsHtml()],
       bag: () => [`<span class="chipinfo">Tap a club to set its carry</span>` + back("btnsettings", "Settings"), bagHtml()],
+      wifi: () => [wifiTools(), wifiHtml()],
+      updates: () => [back("btnsettings", "Settings"), updatesHtml()],
     }[open]();
     $("sheettools").innerHTML = tools + stop;
     $("sheetbody").innerHTML = body;
@@ -403,6 +408,7 @@
     const toPar = played.every(i => pars[i]) ? played.reduce((t, i) => t + r.scores[i] - pars[i], 0) : null;
     return { played: played.length, gross, toPar };
   }
+  const BIN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>`;
   const fmtDate = iso => {
     const d = new Date(iso);
     return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -413,9 +419,11 @@
     const pages = Math.ceil(history.length / HIST_PAGE);
     const items = history.slice(histPage * HIST_PAGE, (histPage + 1) * HIST_PAGE).map((r, k) => {
       const i = histPage * HIST_PAGE + k, t = roundSum(r), n = r.scores.length;
-      return `<button class="item${i === histSel ? " on" : ""}" data-act="hist" data-arg="${i}">
-        <span class="itemname"><span class="grow">${esc(roundName(r))}</span><span class="itemscore">${t.gross}</span></span>
-        <span class="itemsub">${fmtDate(r.started)} · ${t.played === n ? `${n} holes` : `${t.played} of ${n}`}${t.toPar != null ? ` · ${fmtPar(t.toPar)}` : ""}</span></button>`;
+      // the bin is its own target inside the card (onRelease takes the innermost data-act)
+      return `<button class="item histitem${i === histSel ? " on" : ""}" data-act="hist" data-arg="${i}">
+        <span class="histtext"><span class="itemname"><span class="grow">${esc(roundName(r))}</span><span class="itemscore">${t.gross}</span></span>
+        <span class="itemsub">${fmtDate(r.started)} · ${t.played === n ? `${n} holes` : `${t.played} of ${n}`}${t.toPar != null ? ` · ${fmtPar(t.toPar)}` : ""}</span></span>
+        <span class="itemdel" data-act="histdel" data-arg="${i}" aria-label="Delete round">${BIN}</span></button>`;
     }).join("");
     const r = history[histSel], t = roundSum(r), pars = roundPars(r);
     const nos = r.course === current ? A.holes.map(h => h.no) : [];
@@ -456,7 +464,7 @@
     const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
     const R = remote || { state: "off" };
     const [rstate, rdot] = {
-      off: ["Not paired", "off"], nohotspot: ["Remote off or out of range", "weak"], waiting: ["Waiting for the remote", "weak"],
+      off: ["Not paired", "off"], nobridge: ["Radio bridge not connected", "bad"], waiting: ["Waiting for the remote", "weak"],
       linked: [R.mock ? "Mock (testing)" : "Connected", "ok"], lost: ["No contact", "bad"],
     }[R.state] || ["Unknown", "off"];
     const rf = R.fix;
@@ -464,9 +472,9 @@
     const rgap = rf && fresh ? `${Math.round(distYd(f, rf))} yd` : "–";
     const rseen = R.seen ? `${Math.max(0, Math.round(R.t - R.seen))} s ago` : "Never";
     const remoteCard = R.state === "off"
-      ? `${row("Link", rstate)}<p class="note">Set up the remote's Wi-Fi and pairing key with pi/hotspot.sh (see remote/README.md).</p>`
-      : R.state === "nohotspot"
-      ? `${row("Link", rstate)}<p class="note">The Pi joins the remote's Wi-Fi within about 20 s of it switching on.</p>`
+      ? `${row("Link", rstate)}<p class="note">Make the pairing key with pi/pair-remote.sh (see remote/README.md).</p>`
+      : R.state === "nobridge"
+      ? `${row("Link", rstate)}<p class="note">The remote talks to the cart through a small ESP32 wired to the Pi's pins 27/28; check its wires and power (see bridge/README.md).</p>`
       : `${row("Link", rstate)}${row("Last seen", rseen)}${row("Remote GPS", rgps)}${row("From cart", rgap)}${row("Battery", R.bat != null ? `${R.bat}%` : "–")}`;
     const T = A.trolley();
     const trolley = T ? `<div class="card"><div class="cardhead"><i class="sdot ${T.lost ? "bad" : "ok"}"></i>Trolley</div>
@@ -480,8 +488,159 @@
         ${remoteCard}</div>
         ${trolley}
         <div class="mrow"><button class="tbtn" data-act="btnbag">My Bag</button>
-          <button class="tbtn" data-act="touch">Touch calibration</button></div>
+          <button class="tbtn" data-act="btnwifi">Wi-Fi</button>
+          <button class="tbtn" data-act="btnupdates">Updates</button>
+          <button class="tbtn" data-act="touch">Touch</button></div>
       </div></div>`;
+  }
+
+  // ---- course updates: the cart's id, pairing with the Kwiver site, downloads ---------------
+  // The course on screen is never swapped on its own: after it's updated the
+  // player is offered a restart (CLAUDE.md: never switch without asking).
+  function updatesHtml() {
+    const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+    if (!upd) return `<p class="note">Loading…</p>`;
+    const busy = ["checking", "downloading", "installing"].includes(upd.state);
+    const pct = upd.size ? Math.min(100, Math.round(100 * upd.got / upd.size)) : 0;
+    const mb = n => (n / 1e6).toFixed(1);
+    const progress = upd.state === "downloading"
+      ? `<div class="bar"><i style="width:${pct}%"></i></div><p class="note">${mb(upd.got)} of ${mb(upd.size)} MB</p>` : "";
+    const msg = upd.msg ? `<p class="updmsg ${upd.state === "error" ? "bad" : ""}">${esc(upd.msg)}</p>` : "";
+    const list = (upd.downloads || []).map(d => row(esc(d.name), esc((d.version || "").replace("T", " ").slice(0, 16)))).join("")
+      || `<p class="note">None yet.</p>`;
+    const restart = upd.restart
+      ? `<p class="updmsg">The course you're playing was updated. Restart to load it.</p>` : "";
+    return `<div class="cols">
+      <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${upd.paired ? "ok" : "weak"}"></i>This cart</div>
+        ${row("Cart ID", `<span class="cartid">${esc(upd.cart)}</span>`)}
+        ${row("Kwiver account", upd.paired ? esc(upd.owner || "Paired") : "Not paired")}
+        ${row("Wi-Fi", !wifi ? "–" : wifi.connected ? `${esc(wifi.connected)}${wifi.internet ? "" : " (no internet)"}` : "Not connected")}
+        ${upd.server ? "" : `<p class="note">No update server set up (--updates-url).</p>`}
+        <p class="note">To get courses, the Kwiver team gives you a 6-digit pairing code for this cart.
+          The cart needs Wi-Fi or a phone hotspot to check.</p></div>
+        <div class="card"><div class="cardhead">Downloaded courses</div>${list}</div>
+      </div>
+      <div class="col"><div class="card"><div class="cardhead">Updates</div>
+        ${msg || `<p class="note">Courses assigned to this cart download here; the ones you have stay.</p>`}${progress}${restart}</div>
+        <div class="mrow"><button class="tbtn" data-act="btnwifi">Wi-Fi</button>
+          <button class="tbtn" data-act="pair"${busy || !upd.server ? " disabled" : ""}>${upd.paired ? "Pair again" : "Pair"}</button>
+          ${upd.restart ? `<button class="tbtn go" data-act="upd-restart">Restart now</button>` : ""}
+          <button class="tbtn go" data-act="upd-check"${busy || !upd.paired ? " disabled" : ""}>${busy ? "Checking…" : "Check for updates"}</button></div>
+      </div></div>`;
+  }
+  let updWas = null;
+  function pollUpdates() {
+    api("/api/updates").then(r => {
+      // new courses: refresh the Menu's list once the download is done
+      if (updWas && updWas !== "done" && r.state === "done" && (r.installed || []).length)
+        api("/api/courses").then(cs => { courses = cs.courses; hidden = cs.hidden || []; }, () => {});
+      updWas = r.state;
+      upd = r;
+    }, () => {});
+  }
+  function pairPad() {
+    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "⌫"];
+    modal(`<h2>Pairing code</h2>
+      <div class="padval">${pairBuf.padEnd(6, "·")}</div>
+      <div class="pad">${keys.map(k => `<button class="tbtn" data-act="pkey" data-arg="${k}">${k}</button>`).join("")}</div>
+      <div class="mrow"><button class="tbtn" data-act="close">Cancel</button>
+        <button class="tbtn go" data-act="pair-go"${pairBuf.length === 6 ? "" : " disabled"}>Pair</button></div>`, true);
+  }
+  function pairGo() {
+    modal(`<h2>Pairing…</h2><p>Asking the Kwiver site.</p>`, true);
+    api("/api/updates/pair", { code: pairBuf })
+      .then(r => { upd = { ...upd, ...r }; closeModal(); toast(`Paired with ${r.owner || "Kwiver"}.`); draw(); },
+        e => modal(`<h2>Not paired</h2><p>${esc(e)}</p>
+          <div class="mrow"><button class="tbtn" data-act="close">OK</button></div>`));
+  }
+
+  // ---- Wi-Fi: the networks in range, join one, forget one -----------------------------------
+  // The server can't touch NetworkManager (sandboxed); pi/wifi_helper.py does, as root,
+  // and the server relays (/api/wifi). Joining takes a few seconds, so the screen polls.
+  const WIFI_PAGE = 4;
+  let wifi = null, wifiPage = 0, wifiSel = null, wifiBusyWas = false;
+  let pwBuf = "", pwShift = false, pwSym = false, pwShow = true;
+  const bars = s => `<span class="bars">${[25, 50, 75].map((t, i) => `<i class="b${i}${s >= t - 10 ? " on" : ""}"></i>`).join("")}</span>`;
+  function wifiTools() {
+    const busy = wifi && wifi.busy;
+    return `<button class="chipbtn" data-act="wifiscan"${busy ? " disabled" : ""}>${busy && wifi.cmd === "scan" ? "Scanning…" : "Scan"}</button>`
+      + `<button class="chipbtn" data-act="btnsettings">‹ <b>Settings</b></button>`;
+  }
+  function wifiHtml() {
+    const row = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+    if (!wifi) return `<p class="note">Loading…</p>`;
+    const W = wifi;
+    const doing = W.busy ? { scan: "Looking for networks…", connect: "Joining…", forget: "Forgetting…" }[W.cmd] || "Working…" : "";
+    const dot = W.connected ? (W.internet ? "ok" : "weak") : "bad";
+    const msg = doing ? `<p class="updmsg">${doing}</p>`
+      : W.msg ? `<p class="updmsg${W.ok === false ? " bad" : ""}">${esc(W.msg)}</p>` : "";
+    const nets = W.networks || [];
+    const pages = Math.max(1, Math.ceil(nets.length / WIFI_PAGE));
+    wifiPage = Math.min(wifiPage, pages - 1);
+    const list = nets.slice(wifiPage * WIFI_PAGE, (wifiPage + 1) * WIFI_PAGE).map(n =>
+      `<button class="item wifinet${n.active ? " on" : ""}" data-act="wifinet" data-arg="${esc(n.ssid)}"${W.busy ? " disabled" : ""}>
+        ${bars(n.signal)}<span class="itemname">${esc(n.ssid)}</span>
+        <span class="itemsub">${n.secure ? "🔒 Password" : "Open"}${n.saved && !n.active ? " · Saved" : ""}</span>
+        ${n.active ? `<span class="tag">Connected</span>` : ""}</button>`).join("")
+      || `<p class="note">${W.busy ? "Looking…" : W.helper ? "No networks found. Tap Scan." : "Tap Scan to look for networks."}</p>`;
+    const pager = pages > 1 ? `<div class="mrow">
+        <button class="tbtn" data-act="wifipage" data-arg="${wifiPage - 1}"${wifiPage ? "" : " disabled"}>‹ Back</button>
+        <span class="pageno">${wifiPage + 1} / ${pages}</span>
+        <button class="tbtn" data-act="wifipage" data-arg="${wifiPage + 1}"${wifiPage < pages - 1 ? "" : " disabled"}>More ›</button></div>` : "";
+    return `<div class="cols">
+      <div class="col wifistat"><div class="card"><div class="cardhead"><i class="sdot ${dot}"></i>Wi-Fi</div>
+        ${row("Network", W.connected ? esc(W.connected) : "Not connected")}
+        ${row("Internet", W.connected ? (W.internet ? "Yes" : "No") : "–")}
+        ${msg}</div>
+        <p class="note">Join your home Wi-Fi or your phone's hotspot so the cart can download its courses
+          (Settings › Course updates). Saved networks join again by themselves.</p></div>
+      <div class="col wifilist">${list}${pager}</div></div>`;
+  }
+  function pollWifi() {
+    api("/api/wifi").then(r => {
+      // a join that just finished and failed: say so where the player is looking
+      if (wifiBusyWas && !r.busy && r.cmd === "connect" && r.ok === false) toast(r.msg);
+      else if (wifiBusyWas && !r.busy && r.cmd === "connect" && r.ok) toast(r.msg);
+      wifiBusyWas = r.busy;
+      wifi = r;
+    }, () => {});
+  }
+  function wifiSend(body) {
+    closeModal();
+    return api("/api/wifi", body).then(r => { wifi = r; wifiBusyWas = r.busy; draw(); }, e => toast(String(e)));
+  }
+  function wifiNet(ssid) {
+    const n = (wifi.networks || []).find(x => x.ssid === ssid);
+    if (!n) return;
+    wifiSel = ssid;
+    if (n.secure && !n.saved) { pwBuf = ""; pwShift = pwSym = false; return pwKeyboard(); }
+    const forget = n.saved ? `<button class="tbtn" data-act="wififorget">Forget</button>` : "";
+    modal(`<h2>${esc(ssid)}</h2><p>${n.active ? "The cart is on this network." : n.saved ? "Saved on this cart." : "An open network: no password."}</p>
+      <div class="mrow">${forget}<button class="tbtn" data-act="close">${n.active ? "Close" : "Cancel"}</button>
+        ${n.active ? "" : `<button class="tbtn go" data-act="wifijoin">Join</button>`}
+        ${n.saved && !n.active ? `<button class="tbtn" data-act="wifinewpw">New password</button>` : ""}</div>`);
+  }
+  // a full keyboard: passwords mix cases, digits and symbols. Shift is for one letter.
+  function pwKeyboard() {
+    const rows = pwSym ? ["!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|", "~`"]
+      : ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"].map(r => (pwShift ? r.toUpperCase() : r));
+    const keyBtn = k => `<button class="tbtn" data-act="pwkey" data-arg="${esc(k)}">${esc(k)}</button>`;
+    const last = rows.length - 1;
+    const shown = pwShow ? esc(pwBuf) : "•".repeat(pwBuf.length);
+    modal(`<h2>Password for ${esc(wifiSel)}</h2>
+      <div class="padval namebuf pwbuf">${shown || "&nbsp;"}</div>
+      <div class="kbd">${rows.map((r, i) => `<div class="kbdrow">${i === last && !pwSym ? `<button class="tbtn${pwShift ? " on" : ""}" data-act="pwshift">⇧</button>` : ""}${[...r].map(keyBtn).join("")}${i === last ? `<button class="tbtn" data-act="pwkey" data-arg="⌫">⌫</button>` : ""}</div>`).join("")}
+        <div class="kbdrow"><button class="tbtn wide2" data-act="pwsym">${pwSym ? "abc" : "#+="}</button>
+          <button class="tbtn space" data-act="pwkey" data-arg=" ">Space</button>
+          <button class="tbtn wide2" data-act="pwshow">${pwShow ? "Hide" : "Show"}</button></div></div>
+      <div class="mrow"><button class="tbtn" data-act="close">Cancel</button>
+        <button class="tbtn go" data-act="wifipw"${pwBuf.length >= 8 ? "" : " disabled"}>${pwBuf.length >= 8 ? "Join" : "At least 8 characters"}</button></div>`, true);
+    $("modalbox").classList.add("kbdbox");
+  }
+  function pwKey(k) {
+    if (k === "⌫") pwBuf = pwBuf.slice(0, -1);
+    else if (pwBuf.length < 63) { pwBuf += k; pwShift = false; }
+    pwKeyboard();
   }
 
   // ---- my bag and the club suggestion ---------------------------------------------------
@@ -556,9 +715,9 @@
     return list.find(([, c]) => c >= yds - CLUB_SLACK_YD) || list[list.length - 1];
   }
   function suggestClub() {
-    const c = clubFor(A.toPin()), el = $("club");
+    const s = A.nextShot(), c = clubFor(s.yds), el = $("club");
     el.hidden = !c;
-    if (c) el.innerHTML = `${esc(c[0])} <span>· ${c[1]}</span>`;
+    if (c) el.innerHTML = `${esc(c[0])} <span>· ${s.aim ? `aim ${s.yds}` : c[1]}</span>`;
   }
 
   // ---- keypad: handicap index, or a club's carry yards -------------------------------------
@@ -659,9 +818,52 @@
       case "btnscore": return show(open === "score" ? null : "score");
       case "btnsettings": return show(open === "settings" ? null : "settings");
       case "btnbag": return show("bag");
+      case "btnupdates": upd = null; pollUpdates(); pollWifi(); return show("updates");
+      case "btnwifi": wifiPage = 0; pollWifi(); show("wifi"); return wifiSend({ cmd: "scan" });
+      case "wifiscan": return wifiSend({ cmd: "scan" });
+      case "wifipage": wifiPage = +arg; return draw();
+      case "wifinet": return wifiNet(arg);
+      case "wifijoin": return wifiSend({ cmd: "connect", ssid: wifiSel, password: null });
+      case "wififorget": return wifiSend({ cmd: "forget", ssid: wifiSel });
+      case "wifinewpw": pwBuf = ""; pwShift = pwSym = false; return pwKeyboard();
+      case "wifipw": return wifiSend({ cmd: "connect", ssid: wifiSel, password: pwBuf }).then(() => { pwBuf = ""; });
+      case "pwkey": return pwKey(arg);
+      case "pwshift": pwShift = !pwShift; return pwKeyboard();
+      case "pwsym": pwSym = !pwSym; return pwKeyboard();
+      case "pwshow": pwShow = !pwShow; return pwKeyboard();
+      case "pair": pairBuf = ""; return pairPad();
+      case "pkey": pairBuf = arg === "⌫" ? pairBuf.slice(0, -1) : (pairBuf + arg).slice(0, 6); return pairPad();
+      case "pair-go": return pairGo();
+      case "upd-check": return api("/api/updates/check", {}).then(r => { upd = { ...upd, ...r }; draw(); }, e => toast(String(e)));
+      case "upd-restart":
+        modal(`<h2>Restarting…</h2><p>One moment.</p>`, true);
+        return api("/api/updates/restart", {}).then(() => {
+          // like a course switch: reload once the server is back with the new copy
+          const t0 = Date.now();
+          const poll = () => api("/api/updates")
+            .then(r => (!r.restart || Date.now() - t0 > 30000 ? location.reload() : setTimeout(poll, 800)))
+            .catch(() => setTimeout(poll, 800));
+          setTimeout(poll, 1200);
+        }, e => { closeModal(); toast(String(e)); });
       case "history": return show("history");
       case "hist": histSel = +arg; return draw();
       case "histpage": histPage = +arg; histSel = histPage * HIST_PAGE; return draw();
+      case "histdel": {
+        const r = history[+arg], t = roundSum(r);
+        return modal(`<h2>Delete this round?</h2><p>${esc(roundName(r))}, ${fmtDate(r.started)}${t.played ? `, ${t.gross} gross` : ""}. It's removed from Past rounds. This can't be undone.</p>
+          <div class="mrow"><button class="tbtn" data-act="close">Cancel</button>
+          <button class="tbtn danger" data-act="histdel-yes" data-arg="${arg}">Delete round</button></div>`, true);
+      }
+      case "histdel-yes": {
+        const r = history[+arg];
+        closeModal();
+        return api("/api/rounds/delete", { started: r.started, finished: r.finished }).then(h => {
+          history = h;
+          histSel = Math.max(0, Math.min(+arg, h.length - 1));
+          histPage = Math.floor(histSel / HIST_PAGE);
+          draw();
+        }, e => toast(`Round not deleted: ${e}`));
+      }
       case "club": return clubPad(arg);
       case "custom": nameBuf = ""; nameShift = false; kbdFor = "club"; return nameKeyboard();
       case "find": nameBuf = courseFind; kbdFor = "find"; return nameKeyboard();
@@ -727,7 +929,9 @@
   A.hooks.render = () => { badge(); suggestClub(); };
   setInterval(() => {
     if (open === "settings") api("/api/remote").then(r => { remote = r; }, () => { remote = null; });
-    if (open === "settings" || open === "menu") draw();
+    if (open === "updates") { pollUpdates(); pollWifi(); }
+    if (open === "wifi") pollWifi();
+    if (open === "settings" || open === "menu" || open === "updates" || open === "wifi") draw();
   }, 1000);
 
   // ---- the handheld remote ------------------------------------------------------------

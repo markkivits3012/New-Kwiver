@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 770" font-family="Segoe UI, Arial, sans-serif" font-size="13">
+<rect width="1100" height="770" fill="#ffffff"/>
+<text x="550" y="30" text-anchor="middle" font-size="18" font-weight="600" fill="#24292f">Kwiver cart: power (plan)</text>
+<text x="550" y="50" text-anchor="middle" font-size="12" fill="#57606a">Thick orange: battery voltage, 30-42 V. Red: 5 V. Dashed: control. Only the + side is drawn.</text>
+<rect x="30" y="70" width="180" height="70" rx="8" fill="#fff8c5" stroke="#24292f" stroke-width="1.5"/>
+<text x="120.0" y="94.0" text-anchor="middle" font-weight="600" fill="#24292f">Battery</text>
+<text x="120.0" y="110.0" text-anchor="middle" font-size="12" fill="#57606a">Ryobi 40 V, 8 Ah</text>
+<text x="120.0" y="126.0" text-anchor="middle" font-size="12" fill="#57606a">30-42 V (36 V nominal)</text>
+<rect x="245" y="88" width="90" height="34" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="290.0" y="110.0" text-anchor="middle" font-weight="600" fill="#24292f">Fuse 40 A</text>
+<rect x="370" y="78" width="130" height="54" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="435.0" y="102.0" text-anchor="middle" font-weight="600" fill="#24292f">Master switch</text>
+<text x="435.0" y="118.0" text-anchor="middle" font-size="12" fill="#57606a">by hand, in reach</text>
+<polyline points="210,105 245,105" fill="none" stroke="#bc4c00" stroke-width="5"/>
+<circle cx="210" cy="105" r="4" fill="#bc4c00"/>
+<circle cx="245" cy="105" r="4" fill="#bc4c00"/>
+<polyline points="335,105 370,105" fill="none" stroke="#bc4c00" stroke-width="5"/>
+<circle cx="335" cy="105" r="4" fill="#bc4c00"/>
+<circle cx="370" cy="105" r="4" fill="#bc4c00"/>
+<polyline points="500,105 550,105 550,430" fill="none" stroke="#bc4c00" stroke-width="5"/>
+<circle cx="500" cy="105" r="4" fill="#bc4c00"/>
+<circle cx="550" cy="430" r="4" fill="#bc4c00"/>
+<text x="450" y="150" text-anchor="middle" font-size="12" fill="#57606a">cuts everything, also in storage</text>
+<rect x="610" y="180" width="150" height="70" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="685.0" y="204.0" text-anchor="middle" font-weight="600" fill="#24292f">Motor relay</text>
+<text x="685.0" y="220.0" text-anchor="middle" font-size="12" fill="#57606a">60 V DC, 40 A</text>
+<text x="685.0" y="236.0" text-anchor="middle" font-size="12" fill="#57606a">5 V coil</text>
+<polyline points="550,215 610,215" fill="none" stroke="#bc4c00" stroke-width="5"/>
+<circle cx="550" cy="215" r="4" fill="#bc4c00"/>
+<circle cx="610" cy="215" r="4" fill="#bc4c00"/>
+<polyline points="760,215 785,215 785,180 810,180" fill="none" stroke="#bc4c00" stroke-width="4"/>
+<circle cx="760" cy="215" r="4" fill="#bc4c00"/>
+<circle cx="810" cy="180" r="4" fill="#bc4c00"/>
+<polyline points="785,215 785,250 810,250" fill="none" stroke="#bc4c00" stroke-width="4"/>
+<circle cx="810" cy="250" r="4" fill="#bc4c00"/>
+<rect x="810" y="163" width="80" height="34" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="850.0" y="185.0" text-anchor="middle" font-weight="600" fill="#24292f">Fuse 20 A</text>
+<rect x="810" y="233" width="80" height="34" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="850.0" y="255.0" text-anchor="middle" font-weight="600" fill="#24292f">Fuse 20 A</text>
+<rect x="920" y="156" width="160" height="48" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="1000.0" y="177.0" text-anchor="middle" font-weight="600" fill="#24292f">Motor board, left</text>
+<text x="1000.0" y="193.0" text-anchor="middle" font-size="12" fill="#57606a">ZS-X11H, to the wheel</text>
+<rect x="920" y="226" width="160" height="48" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="1000.0" y="247.0" text-anchor="middle" font-weight="600" fill="#24292f">Motor board, right</text>
+<text x="1000.0" y="263.0" text-anchor="middle" font-size="12" fill="#57606a">ZS-X11H, to the wheel</text>
+<polyline points="890,180 920,180" fill="none" stroke="#bc4c00" stroke-width="4"/>
+<circle cx="890" cy="180" r="4" fill="#bc4c00"/>
+<circle cx="920" cy="180" r="4" fill="#bc4c00"/>
+<polyline points="890,250 920,250" fill="none" stroke="#bc4c00" stroke-width="4"/>
+<circle cx="890" cy="250" r="4" fill="#bc4c00"/>
+<circle cx="920" cy="250" r="4" fill="#bc4c00"/>
+<text x="845" y="125" text-anchor="middle" font-size="12" fill="#24292f">Battery voltage straight to the motor boards:</text>
+<text x="845" y="141" text-anchor="middle" font-size="12" fill="#24292f">no 36 V converter (see WIRING.md)</text>
+<rect x="590" y="413" width="80" height="34" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="630.0" y="435.0" text-anchor="middle" font-weight="600" fill="#24292f">Fuse 5 A</text>
+<rect x="700" y="392" width="190" height="76" rx="8" fill="#ddf4ff" stroke="#24292f" stroke-width="1.5"/>
+<text x="795.0" y="419.0" text-anchor="middle" font-weight="600" fill="#24292f">5 V converter</text>
+<text x="795.0" y="435.0" text-anchor="middle" font-size="12" fill="#57606a">in: 20-60 V</text>
+<text x="795.0" y="451.0" text-anchor="middle" font-size="12" fill="#57606a">out: 5 V, 5 A or more</text>
+<polyline points="550,430 590,430" fill="none" stroke="#bc4c00" stroke-width="3"/>
+<circle cx="550" cy="430" r="4" fill="#bc4c00"/>
+<circle cx="590" cy="430" r="4" fill="#bc4c00"/>
+<polyline points="670,430 700,430" fill="none" stroke="#bc4c00" stroke-width="3"/>
+<circle cx="670" cy="430" r="4" fill="#bc4c00"/>
+<circle cx="700" cy="430" r="4" fill="#bc4c00"/>
+<rect x="700" y="305" width="190" height="48" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="795.0" y="326.0" text-anchor="middle" font-weight="600" fill="#24292f">Power button</text>
+<text x="795.0" y="342.0" text-anchor="middle" font-size="12" fill="#57606a">latching, in the Pi's enclosure</text>
+<polyline points="795,353 795,392" fill="none" stroke="#57606a" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="795" cy="353" r="4" fill="#57606a"/>
+<circle cx="795" cy="392" r="4" fill="#57606a"/>
+<text x="803" y="377" text-anchor="start" font-size="12" fill="#57606a">on / off input</text>
+<polyline points="890,430 950,430 950,290 685,290 685,250" fill="none" stroke="#57606a" stroke-width="2" stroke-dasharray="6 4"/>
+<circle cx="890" cy="430" r="4" fill="#57606a"/>
+<circle cx="685" cy="250" r="4" fill="#57606a"/>
+<text x="960" y="345" text-anchor="start" font-size="12" fill="#57606a">5 V to the relay's coil:</text>
+<text x="960" y="361" text-anchor="start" font-size="12" fill="#57606a">the motors only get</text>
+<text x="960" y="377" text-anchor="start" font-size="12" fill="#57606a">power while 5 V is up</text>
+<polyline points="795,468 795,545" fill="none" stroke="#cf222e" stroke-width="3"/>
+<circle cx="795" cy="468" r="4" fill="#cf222e"/>
+<circle cx="795" cy="545" r="4" fill="#cf222e"/>
+<polyline points="160,545 880,545" fill="none" stroke="#cf222e" stroke-width="3"/>
+<text x="500" y="537" text-anchor="middle" font-size="12" fill="#cf222e">5 V rail</text>
+<polyline points="160,545 160,595" fill="none" stroke="#cf222e" stroke-width="3"/>
+<circle cx="160" cy="545" r="4" fill="#cf222e"/>
+<circle cx="160" cy="595" r="4" fill="#cf222e"/>
+<rect x="60" y="595" width="200" height="54" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="160.0" y="619.0" text-anchor="middle" font-weight="600" fill="#24292f">Raspberry Pi + screen</text>
+<text x="160.0" y="635.0" text-anchor="middle" font-size="12" fill="#57606a">USB-C, up to 3 A</text>
+<polyline points="400,545 400,595" fill="none" stroke="#cf222e" stroke-width="3"/>
+<circle cx="400" cy="545" r="4" fill="#cf222e"/>
+<circle cx="400" cy="595" r="4" fill="#cf222e"/>
+<rect x="300" y="595" width="200" height="54" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="400.0" y="619.0" text-anchor="middle" font-weight="600" fill="#24292f">Radio bridge</text>
+<text x="400.0" y="635.0" text-anchor="middle" font-size="12" fill="#57606a">ESP32-S3, 5V pin</text>
+<polyline points="640,545 640,595" fill="none" stroke="#cf222e" stroke-width="3"/>
+<circle cx="640" cy="545" r="4" fill="#cf222e"/>
+<circle cx="640" cy="595" r="4" fill="#cf222e"/>
+<rect x="540" y="595" width="200" height="54" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="640.0" y="619.0" text-anchor="middle" font-weight="600" fill="#24292f">GPS</text>
+<text x="640.0" y="635.0" text-anchor="middle" font-size="12" fill="#57606a">BK-880, VCC</text>
+<polyline points="880,545 880,595" fill="none" stroke="#cf222e" stroke-width="3"/>
+<circle cx="880" cy="545" r="4" fill="#cf222e"/>
+<circle cx="880" cy="595" r="4" fill="#cf222e"/>
+<rect x="780" y="595" width="200" height="54" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="880.0" y="619.0" text-anchor="middle" font-weight="600" fill="#24292f">Motor controller</text>
+<text x="880.0" y="635.0" text-anchor="middle" font-size="12" fill="#57606a">NodeMCU, VIN</text>
+<rect x="60" y="672" width="980" height="84" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="76" y="692" text-anchor="start" font-size="12" fill="#24292f">Every - goes back to the battery's -: the motor boards' and the converter's by their own wires, joined at one point.</text>
+<text x="76" y="710" text-anchor="start" font-size="12" fill="#24292f">The data grounds (Pi, bridge, GPS, motor controller) are joined too.</text>
+<text x="76" y="728" text-anchor="start" font-size="12" fill="#24292f">Fuses sit close to the battery. Wire: 12 AWG to the relay, 14 AWG to each motor board, 18 AWG for the 5 V side.</text>
+<text x="76" y="746" text-anchor="start" font-size="12" fill="#24292f">The button only switches a signal; it never carries the motors' or the Pi's current.</text>
+</svg>

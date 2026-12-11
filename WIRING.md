@@ -84,7 +84,9 @@ there, so don't hang heavy loads on them.
 - Unplug a board's 5 V before plugging it into a PC's USB.
 - **The 5 V supply must also carry the screen.** The 7" DSI screen draws its
   power through the Pi: under load (Flyover, 3D) on Dec 11 the Pi read
-  `0x50005` and ran at 600 MHz instead of 1500.
+  `0x50005` and ran at 600 MHz instead of 1500, fed on pins 2/6 through 30 AWG
+  wire. **Use 18-20 AWG for the Pi's 5 V and ground**, short, with crimped
+  ends; 30 AWG loses ~0.4 V at 2 A. With 18 AWG: `0x0` under the same load.
 - Switch the pins on once, on the Pi: `sudo bash pi/gpio-serial.sh && sudo reboot`.
 
 The diagram is drawn by a script; to change it, edit the pin list in

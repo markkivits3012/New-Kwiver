@@ -19,6 +19,11 @@ what's next). Details belong in the docs it links to; keep this short.
   1500). No need for a Pi 5 or more memory; **fix the 5 V supply** (the
   screen now draws through the Pi). Check: `vcgencmd get_throttled` during a
   Flyover should stay `0x0`.
+- **Fixed the same day:** the Pi was fed from the MW MDR-40-5 (5 V 5 A) on
+  pins 2/6 through **30 AWG** leads, which lose ~0.4 V at 2 A. Rewired with
+  **18 AWG**: the same 2-min Flyover/3D test read `0x0` throughout, CPU at
+  1500 MHz, 15-30 % used, 47-56 °C, 2.9 GB free. Plenty of headroom on the
+  Pi 4; no upgrade needed.
 
 ## Now (Dec 10 2026, end of day)
 

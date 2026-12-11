@@ -158,7 +158,7 @@ the next restart (34 = 8.5 dBm, 68 = 17 dBm).
 
 ## Using it
 
-![The remote's screens: Home, Score, GPS, Next tee, Follow](screens.png)
+![The remote's screens: Home, Score, GPS, Next tee (here offering the green), Follow](screens.png)
 
 (Drawn on a PC by the firmware's own screen code, pixel for pixel; the
 screen's rounded corners are approximate.)
@@ -192,9 +192,15 @@ screen's rounded corners are approximate.)
     the green the cart's screen is showing, how far you are from the cart, and
     your GPS (satellites and a rough accuracy, *No GPS fix* or *No GPS data*).
     The GPS tile (map pin) shows the center yards too.
-  - **Next tee** (ball on a tee): asks *Send cart to the HOLE 7 TEE?*; **GO** sends it, **CANCEL**
-    (or 8 s without an answer) doesn't. The cart's answer shows for a few
-    seconds. The hole is the one after the hole on the cart's screen.
+  - **Next tee** (ball on a tee, *Tee 7*): asks *Send the cart to Hole 7
+    tee?*; **GO** sends it, **Cancel** (or 8 s without an answer) doesn't. The
+    cart's answer shows for a few seconds. The hole is the one after the hole
+    on the cart's screen.
+  - **Green** (the same tile, as a green and flag, *Green 6*): while the cart
+    is more than 30 m from the middle of the green of the hole on its screen
+    (out on the fairway, say), the tile sends it there instead: *Send the cart
+    to Hole 6 green?* parks it beside that green. **Hole 7 tee instead** under
+    GO sends it to the next tee after all.
   - **Follow** (walker): greyed out; not built yet.
 - **PWR key:** hold 2 s to switch off (on battery).
 
@@ -213,7 +219,7 @@ python remote/sim/render.py
 ```
 
 It compiles `ui.cpp` and LVGL for the PC (with stand-in GPS and link values:
-linked, hole 6, 152 yd, a card scored through hole 6) and writes [`screens.png`](screens.png). It needs
+linked, hole 6, 152 yd, the cart 140 m short of the green, a card scored through hole 6) and writes [`screens.png`](screens.png). It needs
 LVGL downloaded once (`pio pkg install` in `remote/`, or any `pio run`). The
 first run takes a minute; after that, a few seconds.
 
@@ -227,7 +233,7 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --mock-remote
 
 Open http://127.0.0.1:8080, then **Settings**: the Remote control card shows
 *Mock (testing)* with a position walking beside the cart. The mock only sends
-heartbeats; drive, next tee and scores were tested with a scripted client
+heartbeats; drive, next tee, green and scores were tested with a scripted client
 against the mock trolley and the cart screen.
 
 ## What's only checked on real hardware

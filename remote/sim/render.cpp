@@ -19,7 +19,7 @@ float fixAccM() { return 3.8f; }
 bool gpsData() { return true; }
 int batteryPct() { return 87; }
 void stopNow() {}
-void sendNextTee() {}
+void sendGoto(bool) {}
 bool sendScore(int, int) { return true; }
 
 static const int W = 240, H = 280;
@@ -33,7 +33,7 @@ static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
 
 int main(int argc, char **argv) {
   const char *out = argc > 1 ? argv[1] : ".";
-  pi.hole = 6, pi.next = 7, pi.cart = 23;
+  pi.hole = 6, pi.next = 7, pi.cart = 23, pi.cg = 140;  // cart 140 m short of the green
   pi.yd[0] = 140, pi.yd[1] = 152, pi.yd[2] = 165;
   strcpy(pi.trolley, "idle");
   // an 18-hole card, played through hole 5; the Score screen opens on hole 6

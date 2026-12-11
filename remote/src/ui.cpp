@@ -4,7 +4,9 @@
 //            round so far, then a big score between four arrows: swipe up/down
 //            to change it, left for the next hole, right for the hole before
 //   GPS      front/center/back yards to the green on the cart's screen, and to the cart
-//   Next tee asks "Send the cart to hole N tee?" before anything moves
+//   Next tee asks "Send the cart to hole N tee?" before anything moves. With the
+//            cart more than GREEN_FAR_M from the green it shows a flag and asks
+//            about this hole's green instead, with "Hole N tee instead" too
 //   Follow   not built yet
 // STOP is on every screen and acts on touch-down; everything else on release.
 // The status line (link, battery) shows on Home only.
@@ -23,6 +25,7 @@ static const uint32_t RESULT_MS = 4000;   // how long the Pi's answer stays up
 static const uint32_t QUIET_MS = 600;     // a score goes out once the swiping stops this long
 static const uint32_t RESEND_MS = 2000;   // not on the Pi's card yet: send it again
 static const uint32_t GIVE_UP_MS = 30000; // still not there: say it wasn't saved
+static const int GREEN_FAR_M = 30;         // the cart this far from the green: offer the green
 
 struct Tone { uint32_t top, bottom, edge; };
 static const Tone T_SCORE = {0x3A8BF0, 0x15459A, 0x9CC6FF};
@@ -42,7 +45,9 @@ static lv_obj_t *status;                                       // on the top lay
 static lv_obj_t *scoreSub, *gpsSub, *nextSub;                  // home
 static lv_obj_t *sHole, *sPar, *sSum, *sNum, *sUp, *sDown, *sPrev, *sNext;  // score
 static lv_obj_t *gHole, *gCenter, *gFront, *gBack, *gInfo;     // gps
-static lv_obj_t *nAsk, *nAskHole, *nMsgBox, *nMsg;             // next tee
+static lv_obj_t *nAsk, *nAskHole, *nNo, *nGo, *nInstead, *nMsgBox, *nMsg;  // next tee / green
+static lv_obj_t *nextIcon;
+static bool nGreen;                                             // what GO sends, fixed when asked
 enum Phase { ASK, NO_LINK, SENT, DONE };
 static Phase phase;
 static uint32_t phaseAt;
@@ -123,6 +128,7 @@ static void show(lv_obj_t *o, bool on) {
 // then white. "cut" is the tile's colour, for holes and gaps in the shape.
 enum Icon { I_SCORE, I_FOLLOW, I_GPS, I_NEXT, I_FLAG };
 struct IconSpec { Icon icon; uint32_t cut; };
+static IconSpec nextSpec;  // the Next tee tile's icon: a ball on a tee, or a flag
 
 struct Pen {
   lv_draw_ctx_t *ctx;
@@ -281,15 +287,20 @@ static void backStopBar(lv_obj_t *s) {
 static const int TILE_W = 111, TILE_H = 119, GAP = 6, TOP = 30;
 static const int OCT = 84, OCT_CX = 120, OCT_CY = TOP + TILE_H + GAP / 2;
 
-static void tile(lv_obj_t *s, int col, int row, const Tone &t, UiScreen go, const IconSpec *ic, lv_obj_t **sub) {
+static lv_obj_t *tile(lv_obj_t *s, int col, int row, const Tone &t, UiScreen go, const IconSpec *ic, lv_obj_t **sub) {
   lv_obj_t *b = button(s, GAP + col * (TILE_W + GAP), TOP + row * (TILE_H + GAP), TILE_W, TILE_H, t, 24);
   lv_obj_add_event_cb(b, onGo, LV_EVENT_CLICKED, (void *)go);
-  lv_obj_align(icon(b, ic, 60), row ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, row ? -28 : 14);
+  lv_obj_t *i = icon(b, ic, 60);
+  lv_obj_align(i, row ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, row ? -28 : 14);
   if (sub) {
     *sub = label(b, &lv_font_montserrat_16, WHITE, "");
     lv_obj_align(*sub, row ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_TOP_MID, 0, row ? -6 : 80);
   }
+  return i;
 }
+
+// the cart well short of the green (on the fairway, say): the green is where it goes next
+static bool greenFirst() { return linked() && pi.hole > 0 && pi.cg > GREEN_FAR_M; }
 
 // a regular octagon filling the w x w square at (x, y)
 static void octagon(lv_point_t q[8], int x, int y, int w) {
@@ -325,11 +336,12 @@ static void onOctDraw(lv_event_t *e) {
 
 static void buildHome(lv_obj_t *s) {
   static const IconSpec score = {I_SCORE, T_SCORE.bottom}, follow = {I_FOLLOW, T_FOLLOW.bottom},
-                        gps = {I_GPS, T_GPS.bottom}, next = {I_NEXT, T_NEXT.bottom};
+                        gps = {I_GPS, T_GPS.bottom};
+  nextSpec = {I_NEXT, T_NEXT.bottom};  // turns into a flag: greenFirst()
   tile(s, 0, 0, T_SCORE, UI_SCORE, &score, &scoreSub);
   tile(s, 1, 0, T_FOLLOW, UI_FOLLOW, &follow, NULL);
   tile(s, 0, 1, T_GPS, UI_GPS, &gps, &gpsSub);
-  tile(s, 1, 1, T_NEXT, UI_NEXT, &next, &nextSub);
+  nextIcon = tile(s, 1, 1, T_NEXT, UI_NEXT, &nextSpec, &nextSub);
 
   lv_obj_t *stop = lv_obj_create(s);  // drawn by onOctDraw; only the label is a child
   lv_obj_remove_style_all(stop);
@@ -546,9 +558,11 @@ static void buildGps(lv_obj_t *s) {
 }
 
 // ---- next tee ------------------------------------------------------------------------------------------
+// user data: 0 Cancel, 1 GO, 2 "next tee instead"
 static void onAnswer(lv_event_t *e) {
-  if (!lv_event_get_user_data(e)) return uiShow(UI_HOME);
-  sendNextTee();
+  intptr_t a = (intptr_t)lv_event_get_user_data(e);
+  if (!a) return uiShow(UI_HOME);
+  sendGoto(a == 1 && nGreen);
   phase = SENT, phaseAt = nowMs();
   lv_label_set_text(nMsg, "Sending...");
   lv_obj_set_style_text_color(nMsg, hex(WHITE), 0);
@@ -569,10 +583,12 @@ static void buildNext(lv_obj_t *s) {
   lv_obj_align(label(nAsk, &lv_font_montserrat_16, MUTED, "Send the cart to"), LV_ALIGN_TOP_MID, 0, 26);
   nAskHole = label(nAsk, &lv_font_montserrat_28, WHITE, "");
   lv_obj_align(nAskHole, LV_ALIGN_TOP_MID, 0, 50);
-  lv_obj_t *no = textButton(nAsk, 12, 104, 104, 80, T_GREY, &lv_font_montserrat_20, "Cancel");
-  lv_obj_t *go = textButton(nAsk, 124, 104, 104, 80, T_GPS, &lv_font_montserrat_28, "GO");
-  lv_obj_add_event_cb(no, onAnswer, LV_EVENT_CLICKED, NULL);
-  lv_obj_add_event_cb(go, onAnswer, LV_EVENT_CLICKED, (void *)1);
+  nNo = textButton(nAsk, 12, 104, 104, 80, T_GREY, &lv_font_montserrat_20, "Cancel");
+  nGo = textButton(nAsk, 124, 104, 104, 80, T_GPS, &lv_font_montserrat_28, "GO");
+  nInstead = textButton(nAsk, 12, 168, 216, 44, T_NEXT, &lv_font_montserrat_20, "");
+  lv_obj_add_event_cb(nNo, onAnswer, LV_EVENT_CLICKED, NULL);
+  lv_obj_add_event_cb(nGo, onAnswer, LV_EVENT_CLICKED, (void *)1);
+  lv_obj_add_event_cb(nInstead, onAnswer, LV_EVENT_CLICKED, (void *)2);
 
   nMsgBox = panel(s);  // the cart's answer, or why it can't be asked
   nMsg = label(nMsgBox, &lv_font_montserrat_20, WHITE, "");
@@ -587,7 +603,15 @@ static void nextSetup() {
   bool ok = linked() && pi.next > 0;
   phase = ok ? ASK : NO_LINK;
   phaseAt = nowMs();
-  if (ok) lv_label_set_text_fmt(nAskHole, "Hole %d tee?", pi.next);
+  nGreen = greenFirst();
+  // asking about the green: shorter Cancel / GO, and the tee as a second choice
+  int y = nGreen ? 92 : 104, h = nGreen ? 66 : 80;
+  lv_obj_set_pos(nNo, 12, y), lv_obj_set_height(nNo, h);
+  lv_obj_set_pos(nGo, 124, y), lv_obj_set_height(nGo, h);
+  show(nInstead, nGreen);
+  lv_label_set_text_fmt(lv_obj_get_child(nInstead, 0), "Hole %d tee instead", pi.next);
+  if (ok && nGreen) lv_label_set_text_fmt(nAskHole, "Hole %d green?", pi.hole);
+  else if (ok) lv_label_set_text_fmt(nAskHole, "Hole %d tee?", pi.next);
   else lv_label_set_text(nMsg, linked() ? "The cart's screen isn't showing a hole." : "Not linked to the cart.");
   lv_obj_set_style_text_color(nMsg, hex(AMBER), 0);
   show(nAsk, ok);
@@ -655,8 +679,14 @@ static void refresh() {
       else lv_label_set_text(scoreSub, "E");
       if (l && pi.yd[1] >= 0) lv_label_set_text_fmt(gpsSub, "%d yd", pi.yd[1]);
       else lv_label_set_text(gpsSub, "");
-      if (l && pi.next > 0) lv_label_set_text_fmt(nextSub, "Hole %d", pi.next);
+      bool g = greenFirst();
+      if (g) lv_label_set_text_fmt(nextSub, "Green %d", pi.hole);
+      else if (l && pi.next > 0) lv_label_set_text_fmt(nextSub, "Tee %d", pi.next);
       else lv_label_set_text(nextSub, "");
+      if (nextSpec.icon != (g ? I_FLAG : I_NEXT)) {
+        nextSpec.icon = g ? I_FLAG : I_NEXT;
+        lv_obj_invalidate(nextIcon);
+      }
       break;
     }
     case UI_SCORE:

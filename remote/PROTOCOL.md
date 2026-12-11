@@ -2,7 +2,7 @@
 
 The handheld remote (ESP32-S3 with a 1.69" touch screen and a Beitian BK-880
 GPS) tells the cart's Pi where the golfer is, and lets them stop the trolley,
-send it to the next tee and enter their score. Version 1, as built by
+send it to the next tee or the green and enter their score. Version 1, as built by
 `remote/src/main.cpp` and `server/remote.py`.
 
 ## Network
@@ -43,7 +43,7 @@ Every message has `"k"` (kind). Remote → Pi:
 | `hb` | every second once welcomed | `sid`, `seq`, `fix`, `bat` |
 | `stop` | STOP pressed: 5 copies, 100 ms apart | `sid` (if any), `seq` |
 | `drive` | every 200 ms while driving by hand; `0, 0` twice on letting go (the firmware has no driving screen at present) | `sid`, `seq`, `v`, `w` |
-| `cmd` | GO on the "Send cart to the hole N tee?" screen | `sid`, `seq`, `cmd`: `goto`, `target`: `next_tee` |
+| `cmd` | GO on "Send the cart to hole N tee?" or "... hole N green?", or "Hole N tee instead" | `sid`, `seq`, `cmd`: `goto`, `target`: `next_tee` or `green_side` |
 | `cmd` | a score entered on the Score screen, 0.6 s after the last swipe; again every 2 s until the `card` shows it | `sid`, `seq`, `cmd`: `score`, `hole`: 1 to 99, `strokes`: 1 to 30 or `null` (clear) |
 
 - `hb` is the heartbeat **and** the position report, so a position can never
@@ -61,8 +61,11 @@ Every message has `"k"` (kind). Remote → Pi:
 - `v`: 1 forward, -1 back (at half speed), 0 none. `w`: -1 turn left, 1 turn
   right, 0 none. Any number from -1 to 1 is accepted.
 - `cmd` `goto` / `next_tee`: the tee after the hole the cart's screen is
-  showing (the screen posts it to `/api/screen` every second). It goes through
-  the same trolley gate and audit log as the screen's own Next tee.
+  showing (the screen posts it to `/api/screen` every second); `green_side`: a
+  parking spot beside that hole's green. Both go through the same trolley gate
+  and audit log as the screen's own Next tee and Green side. The remote asks
+  about the green when the ack's `cg` is over 30 m (the cart is short of the
+  green), else about the next tee.
 - `cmd` `score`: the cart's screen owns the round (tee, handicap, pars), so the
   Pi only queues the score; the screen collects it with its next
   `/api/screen` post and saves it as if tapped in there. Answered with an
@@ -73,7 +76,7 @@ Pi → remote:
 | k | Reply to | Fields |
 |---|---|---|
 | `welcome` | `hello` | `n` (echoed), `sid`: 16 hex chars |
-| `ack` | `hb`, `drive`, `stop`, `cmd` `score` | `seq` (echoed), `trolley`: `none`, `idle`, `driving`, `manual` or `stopped`; and on all but `stop` also `hole`, `next`, `yd`, `cart`, `card` |
+| `ack` | `hb`, `drive`, `stop`, `cmd` `score` | `seq` (echoed), `trolley`: `none`, `idle`, `driving`, `manual` or `stopped`; and on all but `stop` also `hole`, `next`, `yd`, `cart`, `cg`, `card` |
 | `res` | `cmd` `goto` | `seq` (echoed), `ok`, `msg`: the gate's answer, at most 60 characters |
 | `rehello` | `hb`, `drive` or `cmd` with an unknown `sid` | (nothing) |
 
@@ -84,6 +87,9 @@ shows in the last 30 s:
 - `yd`: `[front, center, back]` yards from the remote's last fix to that green
   (front and back are `null` without a green outline), or `null` without a fix.
 - `cart`: yards from the remote to the cart's own GPS fix.
+- `cg`: metres from the cart's own GPS fix to the middle of that green (`null`
+  without a cart fix in the last 10 s). Decides whether the remote's Next tee
+  button offers the green first.
 - `card`: the scorecard on the cart's screen, `{"par": [...], "sc": [...]}`,
   one number per hole in order (holes are numbered from 1, so hole n is at
   n - 1); `0` = no par / no score yet.

@@ -10,6 +10,7 @@ struct PiInfo {
   int hole = -1, next = -1;
   int yd[3] = {-1, -1, -1};  // front, center, back yards from the remote
   int cart = -1;             // yards from the remote to the cart
+  int cg = -1;               // metres from the cart to the middle of the hole's green
   int holes = 0;             // the cart screen's scorecard; 0 = none
   int8_t par[MAX_HOLES] = {}, sc[MAX_HOLES] = {};  // hole n at n - 1; 0 = no par / no score
   char trolley[12] = "";     // none, idle, driving, manual, stopped
@@ -30,7 +31,7 @@ float fixAccM();
 bool gpsData();
 int batteryPct();
 void stopNow();                     // STOP burst
-void sendNextTee();
+void sendGoto(bool green);          // the cart to the next tee, or beside this hole's green
 bool sendScore(int hole, int strokes);  // false: not linked, or one is still going out
 extern uint32_t stopPressed;        // nowMs() of the last STOP, 0 = none
 

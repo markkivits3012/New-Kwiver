@@ -3,11 +3,11 @@ remote for testing on a PC. The wire format and the session rules are in
 remote/PROTOCOL.md; keep the two in step.
 
 The remote sends a signed heartbeat with its GPS fix every second, STOP,
-hold-to-drive commands and "go to the next tee". The listener checks every
-datagram against the pairing key (remote.key in the state folder, made by
-pi/hotspot.sh), keeps the newest status for the Settings screen, passes STOP,
-drive and next-tee to the trolley gate, and answers each heartbeat with the
-yardages for the hole on the cart's screen.
+hold-to-drive commands and "go to the next tee" or "to the green". The listener
+checks every datagram against the pairing key (remote.key in the state folder,
+made by pi/hotspot.sh), keeps the newest status for the Settings screen, passes
+STOP, drive and the go-tos to the trolley gate, and answers each heartbeat with
+the yardages for the hole on the cart's screen.
 """
 import hashlib
 import hmac
@@ -106,6 +106,15 @@ def green_yards(at, hole):
     return [round(min(ts) * center), center, round(max(ts) * center)]
 
 
+# What the remote may send the cart to: the tee after the screen's hole, or beside
+# that hole's green. Both go through the trolley gate like the screen's own.
+GOTO_TARGETS = ("next_tee", "green_side")
+
+
+def metres_between(a, b):
+    return round(math.hypot(*_xy((b["lat"], b["lon"]), (a["lat"], a["lon"]))))
+
+
 def yards_between(a, b):
     return round(math.hypot(*_xy((b["lat"], b["lon"]), (a["lat"], a["lon"]))) * YD)
 
@@ -113,16 +122,16 @@ def yards_between(a, b):
 class RemoteLink:
     """Listens for the remote. status() is what the Settings card shows.
 
-    Hooks: on_stop(); on_drive(v, w); on_next_tee() -> (ok, msg);
-    on_score(hole, strokes or None); trolley_state() -> "none"/"idle"/...;
-    info(fix) -> extra ack fields (hole, next, yd, cart, card: see PROTOCOL.md)."""
+    Hooks: on_stop(); on_drive(v, w); on_goto(target) -> (ok, msg), target one
+    of GOTO_TARGETS; on_score(hole, strokes or None); trolley_state() -> "none"/"idle"/...;
+    info(fix) -> extra ack fields (hole, next, yd, cart, cg, card: see PROTOCOL.md)."""
 
     def __init__(self, key_path, bind=HOTSPOT_IP, port=PORT, on_stop=None, trolley_state=None,
-                 any_source=False, key=None, on_drive=None, on_next_tee=None, on_score=None, info=None):
+                 any_source=False, key=None, on_drive=None, on_goto=None, on_score=None, info=None):
         self.key_path, self.bind, self.port = key_path, bind, port
         self.on_stop = on_stop or (lambda: None)
         self.on_drive = on_drive or (lambda v, w: None)
-        self.on_next_tee = on_next_tee or (lambda: (False, "No trolley."))
+        self.on_goto = on_goto or (lambda target: (False, "No trolley."))
         self.on_score = on_score or (lambda hole, strokes: None)
         self.info = info or (lambda fix: {})
         self.trolley_state = trolley_state or (lambda: "none")
@@ -230,9 +239,9 @@ class RemoteLink:
                 return None
             self.on_score(hole, n)
         elif k == "cmd":
-            if msg.get("cmd") != "goto" or msg.get("target") != "next_tee":
+            if msg.get("cmd") != "goto" or msg.get("target") not in GOTO_TARGETS:
                 return {"k": "res", "seq": seq, "ok": False, "msg": "Unknown command."}
-            ok, text = self.on_next_tee()
+            ok, text = self.on_goto(msg["target"])
             return {"k": "res", "seq": seq, "ok": ok, "msg": str(text)[:MAX_MSG]}
         return {"k": "ack", "seq": seq, "trolley": self.trolley_state(), **self.info(fix)}
 

@@ -32,7 +32,7 @@ Handheld remote (see remote.py):
     GET  /api/remote             link state, last seen, the remote's fix and battery
     POST /api/screen             {"hole": n, "par": [...], "scores": [...]}: the hole and
                                  scorecard the screen shows, every second (the remote's
-                                 yardages, "next tee" and Score use it). Replies
+                                 yardages, Next tee / Green and Score use it). Replies
                                  {"edits": [{"hole", "strokes"}]}: scores entered on
                                  the remote, for the screen to save into its round
 Course, player and scorecard API (saved under --log-dir; see store.py):
@@ -434,24 +434,31 @@ def start_remote(args):
         if gate:
             gate.drive(v, w, by="remote")
 
-    def next_tee():
+    def goto(target):
+        """The remote's Next tee or Green button: target is next_tee or green_side."""
         gate, h = _trolley["gate"], screen_hole()
         if not gate:
             return False, "No trolley."
         if not h:
             return False, "The cart screen isn't showing a hole."
-        return gate.command({"cmd": "goto", "target": "next_tee", "hole": h["no"]}, by="remote")
+        return gate.command({"cmd": "goto", "target": target, "hole": h["no"]}, by="remote")
 
     def info(fix):
         """Ack extras: the screen's hole, the next one, yardages from the remote."""
         h, holes = screen_hole(), _state["course"]["holes"]
         if not h:
-            return {"hole": None, "next": None, "yd": None, "cart": None, "card": None}
+            return {"hole": None, "next": None, "yd": None, "cart": None, "cg": None, "card": None}
         nxt = holes[(holes.index(h) + 1) % len(holes)]["no"]
         cart = _get_fix()
+        if cart and time.time() - cart["t"] >= 10:
+            cart = None
+        pin = {"lat": h["pin"][0], "lon": h["pin"][1]}
         return {"hole": h["no"], "next": nxt,
                 "yd": remote.green_yards((fix["lat"], fix["lon"]), h) if fix else None,
-                "cart": remote.yards_between(fix, cart) if fix and cart and time.time() - cart["t"] < 10 else None,
+                "cart": remote.yards_between(fix, cart) if fix and cart else None,
+                # metres from the cart to the middle of the green: far off, the remote's
+                # Next tee button offers the green instead
+                "cg": remote.metres_between(cart, pin) if cart else None,
                 # holes are numbered 1..N, so hole n is at index n - 1; 0 = no par / no score
                 "card": {"par": [p or 0 for p in _screen["par"]], "sc": [v or 0 for v in _screen["sc"]]}}
 
@@ -460,7 +467,7 @@ def start_remote(args):
     _remote["link"] = remote.RemoteLink(os.path.join(args.log_dir, remote.KEY_FILE), bind,
                                         on_stop=stop, trolley_state=trolley_state,
                                         any_source=args.mock_remote, key=key,
-                                        on_drive=drive, on_next_tee=next_tee, on_score=remote_score,
+                                        on_drive=drive, on_goto=goto, on_score=remote_score,
                                         info=info)
     if args.mock_remote:
         remote.MockRemote(key, remote.PORT, _get_fix)

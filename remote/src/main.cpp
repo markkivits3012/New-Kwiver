@@ -68,7 +68,7 @@ char nonce[9] = "";
 uint32_t seq = 0, lastSend = 0, lastAck = 0;
 int stopLeft = 0;
 uint32_t nextStop = 0, stopPressed = 0;
-bool nextTeeDue = false;
+bool gotoDue = false, gotoGreen = false;
 int scoreHole = 0, scoreStrokes = 0;  // a score to send; 0 = none
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
 uint32_t pwrDown = 0;
@@ -156,7 +156,7 @@ void stopNow() {
   stopPressed = millis();
 }
 
-void sendNextTee() { nextTeeDue = true; }
+void sendGoto(bool green) { gotoDue = true, gotoGreen = green; }
 
 bool sendScore(int hole, int strokes) {
   if (!linked() || scoreHole) return false;  // the UI tries again on its next tick
@@ -200,8 +200,8 @@ void sendScoreNow() {
 
 void sendCmd() {
   char b[112];
-  snprintf(b, sizeof b, "{\"k\":\"cmd\",\"sid\":\"%s\",\"seq\":%lu,\"cmd\":\"goto\",\"target\":\"next_tee\"}",
-           sid, (unsigned long)++seq);
+  snprintf(b, sizeof b, "{\"k\":\"cmd\",\"sid\":\"%s\",\"seq\":%lu,\"cmd\":\"goto\",\"target\":\"%s\"}",
+           sid, (unsigned long)++seq, gotoGreen ? "green_side" : "next_tee");
   sendSigned(b);
 }
 
@@ -230,6 +230,7 @@ void readReplies() {
       pi.hole = intOr(d["hole"]);
       pi.next = intOr(d["next"]);
       pi.cart = intOr(d["cart"]);
+      pi.cg = intOr(d["cg"]);
       for (int i = 0; i < 3; i++) pi.yd[i] = intOr(d["yd"][i]);
       JsonArrayConst par = d["card"]["par"], sc = d["card"]["sc"];
       pi.holes = min((int)par.size(), MAX_HOLES);
@@ -254,14 +255,14 @@ void network() {
     stopLeft--;
     nextStop = millis() + STOP_GAP_MS;
   }
-  if (!sid[0]) nextTeeDue = false, scoreHole = 0;  // nothing goes without a session
+  if (!sid[0]) gotoDue = false, scoreHole = 0;  // nothing goes without a session
   if (scoreHole) {
     sendScoreNow();
     scoreHole = 0;
   }
-  if (nextTeeDue) {
+  if (gotoDue) {
     sendCmd();
-    nextTeeDue = false;
+    gotoDue = false;
   }
   if (millis() - lastSend < SEND_MS) return;
   lastSend = millis();

@@ -28,8 +28,8 @@ With the -1U, screw the antenna on before powering the board.
 
 ## Wiring to the Pi
 
-The touchscreen covers the Pi's pins 1-26; pins 27-40 are free (the GPS uses
-32/33/34, see [`../pi/gpio-serial.sh`](../pi/gpio-serial.sh)).
+On pins 27/28/30 (the GPS uses 32/33/34, see
+[`../pi/gpio-serial.sh`](../pi/gpio-serial.sh); all pins: [`../WIRING.md`](../WIRING.md)).
 
 | Pi | S3 DevKitC-1 | C3 SuperMini |
 |---|---|---|

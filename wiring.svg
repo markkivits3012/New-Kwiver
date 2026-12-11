@@ -5,7 +5,7 @@
 <rect x="340" y="66" width="220" height="482" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
 <text x="450" y="84" text-anchor="middle" font-weight="600" fill="#24292f">Raspberry Pi 4 header</text>
 <rect x="350" y="92" width="200" height="20" rx="3" fill="#d0d7de"/>
-<text x="450" y="106" text-anchor="middle" font-size="12" fill="#24292f">pins 1-26: under the touchscreen</text>
+<text x="450" y="106" text-anchor="middle" font-size="12" fill="#24292f">pins 1-26: free (screen on the DSI ribbon)</text>
 <rect x="350" y="118" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
 <text x="360" y="135" font-weight="600" fill="#24292f">27</text>
 <text x="390" y="135" fill="#24292f">GPIO0</text>

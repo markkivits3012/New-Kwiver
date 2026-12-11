@@ -23,7 +23,7 @@ a('<text x="450" y="50" text-anchor="middle" fill="#57606a">Data lines are 3.3 V
 a(f'<rect x="{PX0 - 10}" y="66" width="{PX1 - PX0 + 20}" height="{len(PINS) * DY + 62}" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>')
 a(f'<text x="450" y="84" text-anchor="middle" font-weight="600" fill="#24292f">Raspberry Pi 4 header</text>')
 a(f'<rect x="{PX0}" y="92" width="{PX1 - PX0}" height="20" rx="3" fill="#d0d7de"/>')
-a(f'<text x="450" y="106" text-anchor="middle" font-size="12" fill="#24292f">pins 1-26: under the touchscreen</text>')
+a(f'<text x="450" y="106" text-anchor="middle" font-size="12" fill="#24292f">pins 1-26: free (screen on the DSI ribbon)</text>')
 for p, name, use in PINS:
     yy = y[p]
     fill = "#ffffff" if use else "#eaeef2"

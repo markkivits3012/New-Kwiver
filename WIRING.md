@@ -1,7 +1,9 @@
 # Wiring: Pi, radio bridge, GPS, power
 
-What's wired to the Pi's header in the cart's enclosure. The touchscreen covers
-pins 1-26, so everything else is on pins 27-40.
+What's wired to the Pi's header in the cart's enclosure. The 7" DSI screen
+plugs into the Pi's display connector (power, picture and touch on one ribbon),
+so the whole header is free. The bridge and GPS sit on pins 27-34, chosen when
+the old 5" screen covered pins 1-26.
 
 ![Wiring diagram](wiring.svg)
 
@@ -32,16 +34,40 @@ On the Pi it's `/dev/gps-uart`, **115200 baud** (gpsd is told the speed:
 `pi/gpio-serial.sh`). Go by the labels on the GPS's connector, not the wire
 colours.
 
-## Touchscreen (Elecrow 5", pins 1-26)
+## Touchscreen (7" DSI, Dec 2026)
 
-Plugs onto the header; nothing to wire. Its touch controller uses SPI0 with
-chip select CE1 (GPIO7, pin 26) and the pen line on GPIO25 (pin 22):
-`dtoverlay=ads7846,cs=1,penirq=25,...` in `/boot/firmware/config.txt`.
+800x480, on the Pi's DSI ribbon: nothing on the header. Touch is capacitive
+(`generic ft5x06` on the display's own I2C). It replaced the Elecrow 5"
+resistive screen, which sat on pins 1-26 with its touch on SPI0
+(`dtoverlay=ads7846`); `pi/gpio-serial.sh` switches that overlay off when a
+DSI screen is connected.
 
 ## Free pins
 
-29 (GPIO5), 31 (GPIO6), 35 (GPIO19), 36 (GPIO16), 37 (GPIO26), 38 (GPIO20),
-39 (GND), 40 (GPIO21).
+| Pin | | Pin | |
+|---|---|---|---|
+| 1 | 3V3 | 2 | 5V |
+| 3 | GPIO2 (I2C1 SDA) | 4 | 5V |
+| 5 | GPIO3 (I2C1 SCL) | 6 | GND |
+| 7 | GPIO4 | 8 | GPIO14 (UART0 TX) |
+| 9 | GND | 10 | GPIO15 (UART0 RX) |
+| 11 | GPIO17 | 12 | GPIO18 |
+| 13 | GPIO27 | 14 | GND |
+| 15 | GPIO22 | 16 | GPIO23 |
+| 17 | 3V3 | 18 | GPIO24 |
+| 19 | GPIO10 (SPI0 MOSI) | 20 | GND |
+| 21 | GPIO9 (SPI0 MISO) | 22 | GPIO25 |
+| 23 | GPIO11 (SPI0 SCLK) | 24 | GPIO8 (SPI0 CE0) |
+| 25 | GND | 26 | GPIO7 (SPI0 CE1) |
+| 29 | GPIO5 | 31 | GPIO6 |
+| 35 | GPIO19 | 36 | GPIO16 |
+| 37 | GPIO26 | 38 | GPIO20 |
+| 39 | GND | 40 | GPIO21 |
+
+SPI0 (pins 19-26) is on (`dtparam=spi=on`): use those pins for SPI or switch
+it off. UART0 (pins 8/10) is the Bluetooth/console UART: leave it for now.
+Pins 2 and 4 share the Pi's 5 V input; the screen's power also comes from
+there, so don't hang heavy loads on them.
 
 ## Rules
 
@@ -56,6 +82,9 @@ chip select CE1 (GPIO7, pin 26) and the pen line on GPIO25 (pin 22):
   (red LED on, green flickering); a Pi on one reports under-voltage
   (`vcgencmd get_throttled`, anything but `0x0`).
 - Unplug a board's 5 V before plugging it into a PC's USB.
+- **The 5 V supply must also carry the screen.** The 7" DSI screen draws its
+  power through the Pi: under load (Flyover, 3D) on Dec 11 the Pi read
+  `0x50005` and ran at 600 MHz instead of 1500.
 - Switch the pins on once, on the Pi: `sudo bash pi/gpio-serial.sh && sudo reboot`.
 
 The diagram is drawn by a script; to change it, edit the pin list in

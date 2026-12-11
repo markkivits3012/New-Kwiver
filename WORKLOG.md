@@ -4,6 +4,22 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Screen and power, Dec 11 2026
+
+- **New screen: 7" DSI, 800x480, capacitive touch** (`generic ft5x06`),
+  power, picture and touch on one ribbon. Works. The header is free now
+  (WIRING.md lists the pins). The Dec 6 "touchscreen dead" item below is
+  closed by the swap. `pi/gpio-serial.sh` now switches off the old 5"
+  screen's `ads7846` overlay when a DSI screen is connected (frees GPIO25 and
+  SPI CE1); **not yet run on the Pi**: `sudo bash pi/gpio-serial.sh && sudo reboot`
+  once the change is there.
+- **Load test (Flyover + 3D, 2 min, over SSH):** CPU 40-50 %, 2.9 GB memory
+  free throughout, GPU at its 500 MHz, 55-59 °C. But `get_throttled` read
+  **0x50005 nearly the whole time**: under-voltage, CPU held at 600 MHz (of
+  1500). No need for a Pi 5 or more memory; **fix the 5 V supply** (the
+  screen now draws through the Pi). Check: `vcgencmd get_throttled` during a
+  Flyover should stay `0x0`.
+
 ## Now (Dec 10 2026, end of day)
 
 - `main` = GitHub `main` at 935dab9; the `course-delivery` branch is merged

@@ -7,7 +7,7 @@ and WIRING.md (what is wired to the Pi's header).
 ## What this is
 
 An offline GPS yardage map for a golf cart: a Raspberry Pi 4 (Raspberry Pi OS,
-Debian 13 trixie, labwc desktop) with a 5" 800×480 resistive touchscreen and a
+Debian 13 trixie, labwc desktop) with a 7" 800×480 DSI touchscreen (capacitive) and a
 GPS read through gpsd (on UART5 of the GPIO header; USB also works). Chromium runs full screen (kiosk) against a local
 Python server. **The Pi has no internet on the course.**
 
@@ -32,8 +32,10 @@ Python server. **The Pi has no internet on the course.**
   from `app/`.
 - **Design for 800×480.** Check every screen change at that size; nothing may
   cover the Flyover button or the hole header.
-- **Touch is resistive.** Buttons act on pointer release (use the `onRelease`
-  helper in `menus.js`), not `click`. Keep targets large (≥ 44 px).
+- **Touch: act on release.** Buttons act on pointer release (use the `onRelease`
+  helper in `menus.js`), not `click`. Keep targets large (≥ 44 px). (Written
+  for the old resistive screen; the 7" DSI one is capacitive, and the same
+  rules still hold.)
 - **Survive power cuts.** Any file the server writes goes through write-tmp,
   fsync, `os.replace` (see `store.py`). State lives in `/var/lib/golf-map`.
 - **The service is sandboxed** (user `golfmap`, read-only `/opt/tashua-golf-map`).

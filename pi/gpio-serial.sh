@@ -1,7 +1,8 @@
 #!/bin/bash
 # The GPS and the remote's radio bridge on the Pi's GPIO header instead of USB
-# (the USB 3 ports' noise drowns the GPS). The touchscreen covers pins 1-26, so
-# both use UARTs on the free pins 27-40:
+# (the USB 3 ports' noise drowns the GPS). Both use UARTs on pins 27-40, chosen
+# when the old 5" screen covered pins 1-26 (the 7" DSI screen uses its ribbon
+# and leaves the whole header free):
 #
 #   GPS on UART5     GPS TX -> pin 33 (GPIO13)   GPS RX -> pin 32 (GPIO12)
 #                    GPS GND -> pin 34
@@ -46,6 +47,19 @@ add_cfg "dtoverlay=uart2" "radio bridge on UART2 (pins 27/28)"
 # Pins 27/28 are the HAT EEPROM's: at boot the firmware probes them for one,
 # which would put junk on the bridge's line.
 add_cfg "force_eeprom_read=0" "no HAT EEPROM probe on pins 27/28 (the bridge's)"
+# The old Elecrow 5" screen's touch overlay holds GPIO25 and SPI CE1 (pins 22
+# and 26). A 7" DSI screen does its touch over the ribbon, so with one plugged
+# in the overlay is switched off (kept as a comment).
+if grep -q '^dtoverlay=ads7846' "$CFG"; then
+  if grep -qs '^connected' /sys/class/drm/card*-DSI-*/status; then
+    cp "$CFG" "$CFG.golfmap-bak-ads7846"
+    sed -i 's/^dtoverlay=ads7846.*/# tashua-golf-map: off, the 7" DSI screen does touch over its ribbon\n#&/' "$CFG"
+    echo "   old 5\" screen's touch overlay (ads7846) off (old file: $CFG.golfmap-bak-ads7846)"
+    REBOOT=1
+  else
+    echo "   ads7846 touch overlay kept: no DSI screen connected"
+  fi
+fi
 
 echo "== /dev/gps-uart, /dev/golfmap-bridge ($RULE)"
 # By the UART's address, not ttyAMAn: the numbering shifts with other UARTs.

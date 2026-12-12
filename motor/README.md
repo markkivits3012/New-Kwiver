@@ -1,7 +1,8 @@
-# Motor controller (NodeMCU + two ZS-X11H)
+# Motor controller (ESP32-S3 + two ZS-X11H)
 
-Drives the cart's two hoverboard wheels. A NodeMCU (ESP8266) sits between the
-Pi and two ZS-X11H brushless motor boards, so the wheels stop on their own if
+Drives the cart's two hoverboard wheels. An ESP32-S3 DevKitC-1 (the same board
+as the radio bridge; the NodeMCU/ESP8266 it was first tested with still builds)
+sits between the Pi and two ZS-X11H brushless motor boards, so the wheels stop on their own if
 the Pi or the link fails: every drive command lasts 3 s at most unless it's
 repeated. For now it's driven from the PC's serial monitor; the Pi comes later.
 
@@ -32,15 +33,22 @@ NodeMCU's 3.3 V works directly. Before P does anything:
 - Turn the **blue speed knob fully anticlockwise** (minimum). V2 has no
   jumper cap.
 
-| NodeMCU | Left board | Right board |
-|---|---|---|
-| D1 (GPIO5) | **P** (bottom row, soldered) | |
-| D5 (GPIO14) | DIR (screw terminal) | |
-| D7 (GPIO13) | BRAKE | |
-| D2 (GPIO4) | | **P** |
-| D6 (GPIO12) | | DIR |
-| D0 (GPIO16) | | BRAKE |
-| GND | GND | GND |
+| ESP32-S3 | NodeMCU (old) | Left board | Right board |
+|---|---|---|---|
+| GPIO4 | D1 | **P** (bottom row, soldered) | |
+| GPIO5 | D5 | DIR (screw terminal) | |
+| GPIO6 | D7 | BRAKE | |
+| GPIO7 | D2 | | **P** |
+| GPIO15 | D6 | | DIR |
+| GPIO16 | D0 | | BRAKE |
+| GND | GND | GND | GND |
+
+On the S3 the six are in a row on one header (4, 5, 6, 7, 15, 16). They float
+while the chip starts, so fit a **10k from each P line to GND** and a **10k
+from each BRAKE line to 3V3**: the wheels stay still and braked until the
+firmware runs. The S3 runs from the 5 V supply on its **5V** pin; don't plug
+its USB into a PC at the same time (the two supplies would feed each other):
+unplug the 5 V to flash it.
 
 The screw terminals on the control side are, top to bottom: 5V (an output:
 leave it), 0-5V (unused), GND, DIR, BRAKE (on at 2.5-5 V), STOP (active low;
@@ -59,7 +67,8 @@ leave it unconnected).
 
 ## Build, flash, drive
 
-Same PlatformIO setup as the remote (see WORKLOG.md for the Windows details):
+Same PlatformIO setup as the remote (see WORKLOG.md for the Windows details).
+On the S3 use the USB port marked **UART**:
 
 ```
 cd motor
@@ -67,8 +76,9 @@ pio run -t upload
 pio device monitor
 ```
 
-`pio device list` shows the NodeMCU's COM port; add `--upload-port COMx` if
-there's more than one board plugged in. Then type, one per line:
+That builds for the S3; for the NodeMCU, `pio run -e nodemcu -t upload`.
+`pio device list` shows the COM port; add `--upload-port COMx` if there's
+more than one board plugged in. Then type, one per line:
 
 | Command | Does |
 |---|---|

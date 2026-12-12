@@ -1,5 +1,6 @@
-// Motor controller for the cart's two hoverboard wheels: a NodeMCU (ESP8266) driving
-// two ZS-X11H BLDC boards. For now it's driven from the serial monitor with the wheels
+// Motor controller for the cart's two hoverboard wheels: an ESP32-S3 DevKitC-1 (the
+// same board as the radio bridge; a NodeMCU/ESP8266 also builds) driving two ZS-X11H
+// BLDC boards. For now it's driven from the serial monitor with the wheels
 // off the ground; later the Pi sends the same commands over USB.
 //
 // It fails safe on its own, whatever the other end does:
@@ -30,6 +31,16 @@ struct Motor {
   uint32_t stillSince = 0;  // when `now` reached 0
 };
 
+#if defined(ESP32)
+// ESP32-S3 DevKitC-1: six pins in a row on one header (4, 5, 6, 7, 15, 16), none of
+// them a boot-strapping, flash or PSRAM pin. They float while the chip resets, so a
+// 10k pull-down on each speed line and a 10k pull-up (to 3V3) on each brake line keep
+// the wheels still and braked until the firmware takes over.
+Motor motors[2] = {
+  {"left", 4, 5, 6, true},      // speed GPIO4, direction GPIO5, brake GPIO6 (rev: ran backward)
+  {"right", 7, 15, 16, false},  // speed GPIO7, direction GPIO15, brake GPIO16
+};
+#else
 // NodeMCU labels: D1 = GPIO5, D2 = GPIO4, D5 = GPIO14, D6 = GPIO12, D7 = GPIO13,
 // D0 = GPIO16. D1 and D2 stay low through boot and reset, so the speed lines can't
 // twitch a wheel; still fit a 10k pull-down on each speed line to be sure.
@@ -37,6 +48,17 @@ Motor motors[2] = {
   {"left", 5, 14, 13, true},    // speed D1, direction D5, brake D7 (rev: ran backward)
   {"right", 4, 12, 16, false},  // speed D2, direction D6, brake D0
 };
+#endif
+
+static const uint32_t PWM_HZ = 10000;  // inside the board's 1-20 kHz
+
+void speedOut(Motor &m, int pct) {
+#if defined(ESP32)
+  ledcWrite(&m - motors, pct * 1023 / 100);  // LEDC channel 0 = left, 1 = right; 10 bits
+#else
+  analogWrite(m.pwm, pct * 10);  // range 0-1000
+#endif
+}
 
 uint32_t runUntil = 0;
 bool running = false;
@@ -45,7 +67,7 @@ void apply(Motor &m) {
   bool fwd = m.now >= 0;
   digitalWrite(m.dir, fwd != m.rev ? HIGH : LOW);
   digitalWrite(m.brake, m.now == 0 && m.target == 0 ? HIGH : LOW);
-  analogWrite(m.pwm, abs(m.now) * 10);  // range 0-1000
+  speedOut(m, abs(m.now));
 }
 
 void stopNow(const char *why) {
@@ -105,12 +127,21 @@ void command(String line) {
 
 void setup() {
   for (Motor &m : motors) {
-    pinMode(m.pwm, OUTPUT);
-    pinMode(m.dir, OUTPUT);
     pinMode(m.brake, OUTPUT);
+    digitalWrite(m.brake, HIGH);  // braked from the first moment
+    pinMode(m.dir, OUTPUT);
   }
+#if defined(ESP32)
+  for (int i = 0; i < 2; i++) {
+    ledcSetup(i, PWM_HZ, 10);
+    ledcAttachPin(motors[i].pwm, i);
+    ledcWrite(i, 0);
+  }
+#else
+  for (Motor &m : motors) pinMode(m.pwm, OUTPUT);
   analogWriteRange(1000);
-  analogWriteFreq(10000);  // inside the board's 1-20 kHz
+  analogWriteFreq(PWM_HZ);
+#endif
   stopNow("start");
   Serial.begin(115200);
   delay(200);

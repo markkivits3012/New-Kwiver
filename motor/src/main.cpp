@@ -27,8 +27,10 @@ struct Motor {
   const char *name;
   uint8_t pwm, dir, brake;
   bool rev;
-  int target = 0, now = 0;  // percent, + forward
-  uint32_t stillSince = 0;  // when `now` reached 0
+  // no "= 0" here: the S3's compiler (C++11) won't brace-initialize a struct with
+  // defaults; left out of the initializers below, these start at 0 anyway
+  int target, now;          // percent, + forward
+  uint32_t stillSince;      // when `now` reached 0
 };
 
 #if defined(ESP32)

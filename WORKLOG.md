@@ -4,6 +4,43 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Wheel motors on the ESP32-S3, Dec 12 2026
+
+- **Test rig built:** both hoverboard motors on a platform, two ZS-X11H
+  boards, a separate 5 V supply, a 40 V Ryobi battery for the boards.
+- **Motor controller moved from the NodeMCU to an ESP32-S3 DevKitC-1** (same
+  board as the radio bridge, on a screw-terminal breakout). `motor/` builds
+  for the S3 by default (`pio run`); `pio run -e nodemcu` keeps the ESP8266.
+  Wiring and resistors in [motor/README.md](motor/README.md):
+
+  | S3 | Left board | Right board |
+  |---|---|---|
+  | GPIO4 / GPIO7 | P (speed, PWM) | P |
+  | GPIO5 / GPIO15 | DIR | DIR |
+  | GPIO6 / GPIO16 | BRAKE | BRAKE |
+  | GND | GND | GND |
+
+  10k pull-downs on GPIO4/7 and 10k pull-ups to 3V3 on GPIO6/16 (the S3's
+  pins float at reset). Left wheel's `rev` stays true; right's is a guess.
+- **Firmware flashed and answering** on the S3 (da88c71). Needed one compile
+  fix: the S3's compiler (C++11) rejects brace-init of a struct with `= 0`
+  member defaults.
+- **Flashing and talking to the S3 on the Windows PC:** usual setup lines
+  (below), then `pio run -t upload --upload-port COMxx` in `motor/`. Use the
+  socket marked **UART** for the monitor: the other one (USB) flashes but the
+  firmware doesn't talk on it, and it drops out on every reset. Monitor with
+  `pio device monitor --port COMxx --rts 0 --dtr 0` (otherwise the port can
+  hold the chip in reset), then tap RESET and type `STATUS`. Exit with
+  Ctrl+T then Q if Ctrl+C doesn't respond. Don't power the S3 from the 5 V
+  supply and the PC's USB at once.
+- **Next (motors not yet run on the S3 or on 40 V):** battery on with a fuse
+  per board and wheels off the ground; `L 10` (left forward), `R 20` from a
+  standstill three times (if it needs a push, change its phases: try green /
+  blue / yellow on MA / MB / MC first, as on the left), tell which way `R 10`
+  turns and set the right wheel's `rev`, then `F 20` and `S`. On 40 V a
+  percentage is about 3x the speed it was on 12 V: start at 10. Right board
+  first needs its PWM pads shorted and its knob fully anticlockwise.
+
 ## Screen and power, Dec 11 2026
 
 - **New screen: 7" DSI, 800x480, capacitive touch** (`generic ft5x06`),
@@ -276,7 +313,7 @@ what's next). Details belong in the docs it links to; keep this short.
   rebuild approved, Auto whole hole, save, planned again). Not on the cart.
 - Next: **delivering course files to carts** (the Carts page is a placeholder).
 
-## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026
+## Wheel motors (NodeMCU + two ZS-X11H), started Nov 9 2026 (now on the S3: see Dec 12)
 
 - Decision: the wheels are driven by a NodeMCU (ESP8266), not the Pi's GPIO,
   so they stop on their own if the Pi or the link fails (commands time out

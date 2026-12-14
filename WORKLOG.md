@@ -8,8 +8,21 @@ what's next). Details belong in the docs it links to; keep this short.
 
 **Why:** the percentage sets voltage, not speed, so the cart would slow uphill,
 run on downhill and be weak at low settings. Plan: count each controller's speed
-pulses and let the S3 adjust the power to hold a set speed. Walking (3 mph) is
-estimated at 25-35 % on 40 V, so the 30 % cap may need raising.
+pulses and let the S3 adjust the power to hold a set speed.
+
+**Measured Dec 14** (wheel off the ground, 20 V supply):
+
+- `L 10` for its 3 s turns the wheel **945 degrees** (2.63 turns), about 53 in of
+  travel: **~1.0 mph** (~52 rpm).
+- `L 20` turns it **1920 degrees** (5.33 turns), about 108 in: **~2.0 mph**
+  (~107 rpm). Twice the power, twice the speed: it's linear, ~0.5 mph per volt.
+- Wheel **20.25 in around** the outside (6.45 in across, a standard 6.5 in
+  hoverboard wheel).
+- So on 40 V 10 % should be ~2 mph and **walking (3 mph)
+  only ~15 %** with no load, plus whatever the load needs. An earlier guess of
+  25-35 % was too high. Not yet measured on 40 V or under load.
+- At ~0.2 mph per 1 % on 40 V, whole-percent steps are coarse: speed control
+  should use the PWM's finer steps (10 bits).
 
 **Known:** the left board's **S** pin (bottom row, next to P) rests at 5.1 V and
 drops to about 0.1 V as the wheel turns: usable pulses. Right board not checked.
@@ -44,8 +57,7 @@ has the version before it.
 4. **Count pulses:** tape on the tyre, `Z`, turn the wheel 10 whole turns by hand
    one way, `STATUS`, note the count. Both wheels.
 5. **Speed at each setting:** `L 10`, `L 20`, `L 30`, each with `STATUS` about 2 s
-   in; same for `R`. Find the lowest setting that starts each wheel. Measure the
-   tyre's diameter.
+   in; same for `R`. Find the lowest setting that starts each wheel.
 
 **Then, in the firmware:** show mph; add `V 3` (hold 3 mph) correcting each wheel
 about 20 times a second; stop if a wheel has power but sends no pulses (a loose S

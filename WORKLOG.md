@@ -4,6 +4,57 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## PICK UP HERE: wheel speed control, Dec 14 2026
+
+**Why:** the percentage sets voltage, not speed, so the cart would slow uphill,
+run on downhill and be weak at low settings. Plan: count each controller's speed
+pulses and let the S3 adjust the power to hold a set speed. Walking (3 mph) is
+estimated at 25-35 % on 40 V, so the 30 % cap may need raising.
+
+**Known:** the left board's **S** pin (bottom row, next to P) rests at 5.1 V and
+drops to about 0.1 V as the wheel turns: usable pulses. Right board not checked.
+Pulses per turn not known (about 90 expected, from a sister board).
+
+**Firmware:** `motor/` now counts pulses (`STATUS` shows count and pulses per
+second, `Z` zeroes the count). Builds, **not flashed or tested**: the board still
+has the version before it.
+
+**Do next** (needs six 10k resistors, on top of the four already fitted):
+
+1. **Flash it:** 20 V off, monitor closed, then in `motor/`
+   `pio run -t upload --upload-port COMxx` (COM21 on the work PC; it may differ
+   elsewhere, look for "CH343"). Use a data USB-C cable in the COM/UART socket.
+2. **Wire S through a divider, power off.** 5 V straight in would damage the S3.
+   Left S to GPIO7, right S to GPIO41, each with its own three resistors:
+
+   ```
+   controller S --[10k]--+-- S3 GPIO7 (right: GPIO41)
+                         |
+                       [10k]
+                         |
+                       [10k]
+                         |
+                        GND
+   ```
+
+3. **Check before joining it to the S3:** power on, wheel still, joint to GND
+   must read **2.6-3.4 V** (near 0 V means it stopped on a low pulse: nudge the
+   wheel). Outside that, don't connect it. Right board: first check its S also
+   rests at about 5 V.
+4. **Count pulses:** tape on the tyre, `Z`, turn the wheel 10 whole turns by hand
+   one way, `STATUS`, note the count. Both wheels.
+5. **Speed at each setting:** `L 10`, `L 20`, `L 30`, each with `STATUS` about 2 s
+   in; same for `R`. Find the lowest setting that starts each wheel. Measure the
+   tyre's diameter.
+
+**Then, in the firmware:** show mph; add `V 3` (hold 3 mph) correcting each wheel
+about 20 times a second; stop if a wheel has power but sends no pulses (a loose S
+wire would otherwise wind the power up). Keep the power cap and the 3 s timeout.
+Test wheels up, then with light drag on the tyre, flat ground, a gentle slope.
+Won't hold the cart back on a steep downhill by itself: test braking separately.
+The 40 V pack (below) has to work before testing under load: the 20 V supply is
+only 3 A.
+
 ## Both wheels running from the S3, Dec 14 2026
 
 - **Both motors run and answer every command** (`F`/`B`/`L`/`R`/`S`) on the
@@ -25,8 +76,8 @@ what's next). Details belong in the docs it links to; keep this short.
 - **Lessons:** fuses go in the **positive** leads. Dud USB-C cables cost a
   morning (no data, or no power): the S3 shows up as a CH343 (COM21 here) on
   its COM/UART socket. A loose signal wire stopped the left motor.
-- **Next:** retry the 40 V pack with one controller, checking its voltage
-  before and after each run.
+- **Still to do:** retry the 40 V pack with one controller, checking its
+  voltage before and after each run.
 
 ## Wheel motors on the ESP32-S3, Dec 12 2026
 

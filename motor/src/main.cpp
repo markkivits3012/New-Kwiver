@@ -13,6 +13,7 @@
 //   F 20     both wheels forward at 20%      B 20    both backward
 //   L 20     left wheel only (-20 = back)    R 20    right wheel only
 //   S        stop and brake now              STATUS  what each wheel is doing
+//   Z        zero the pulse counts
 #include <Arduino.h>
 
 static const int MAX_PCT = 30;           // raise once the cart is trusted
@@ -57,6 +58,30 @@ Motor motors[2] = {
 #endif
 
 static const uint32_t PWM_HZ = 10000;  // inside the board's 1-20 kHz
+
+#if defined(ESP32)
+// Each board's S output pulses as its wheel turns (0-5 V, so through a divider: 10k in
+// line, 20k to GND). Only measured for now; speed control comes next.
+static const uint8_t PULSE_PIN[2] = {7, 41};  // left, right
+static const uint32_t RATE_MS = 250;
+volatile uint32_t pulses[2];
+uint32_t zeroAt[2];  // Z: counts shown from here
+float rate[2];  // pulses per second over the last RATE_MS
+void IRAM_ATTR onLeft() { pulses[0] = pulses[0] + 1; }
+void IRAM_ATTR onRight() { pulses[1] = pulses[1] + 1; }
+
+void updateRate() {
+  static uint32_t last = 0, seen[2];
+  uint32_t ms = millis() - last;
+  if (ms < RATE_MS) return;
+  last += ms;
+  for (int i = 0; i < 2; i++) {
+    uint32_t n = pulses[i];
+    rate[i] = (n - seen[i]) * 1000.0f / ms;  // unsigned: right across a wrap
+    seen[i] = n;
+  }
+}
+#endif
 
 void speedOut(Motor &m, int pct) {
 #if defined(ESP32)
@@ -124,6 +149,10 @@ void status() {
   for (Motor &m : motors)
     Serial.printf("%s: target %d%% now %d%% %s\n", m.name, m.target, m.now,
                   m.now == 0 && m.target == 0 ? "braked" : "");
+#if defined(ESP32)
+  Serial.printf("pulses: left %lu (%.0f/s) right %lu (%.0f/s)\n", (unsigned long)(pulses[0] - zeroAt[0]), rate[0],
+                (unsigned long)(pulses[1] - zeroAt[1]), rate[1]);
+#endif
   if (running) Serial.printf("stops in %ld ms unless repeated\n", (long)(runUntil - millis()));
 }
 
@@ -135,11 +164,17 @@ void command(String line) {
   int pct = line.substring(1).toInt();
   if (c == 'S' && line != "STATUS") stopNow("asked");
   else if (line == "STATUS") status();
+#if defined(ESP32)
+  else if (line == "Z") {
+    for (int i = 0; i < 2; i++) zeroAt[i] = pulses[i];
+    Serial.println("pulse counts zeroed");
+  }
+#endif
   else if (c == 'F') drive(pct, pct);
   else if (c == 'B') drive(-pct, -pct);
   else if (c == 'L') drive(pct, motors[1].target);
   else if (c == 'R') drive(motors[0].target, pct);
-  else Serial.println("ERR commands: F <pct>, B <pct>, L <pct>, R <pct>, S, STATUS");
+  else Serial.println("ERR commands: F <pct>, B <pct>, L <pct>, R <pct>, S, STATUS, Z");
 }
 
 void setup() {
@@ -154,6 +189,10 @@ void setup() {
     ledcAttachPin(motors[i].pwm, i);
     ledcWrite(i, 0);
   }
+  pinMode(PULSE_PIN[0], INPUT);
+  pinMode(PULSE_PIN[1], INPUT);
+  attachInterrupt(PULSE_PIN[0], onLeft, RISING);
+  attachInterrupt(PULSE_PIN[1], onRight, RISING);
 #else
   for (Motor &m : motors) pinMode(m.pwm, OUTPUT);
   analogWriteRange(1000);
@@ -179,6 +218,9 @@ void loop() {
     }
   }
   if (running && (int32_t)(millis() - runUntil) >= 0) easeOff();
+#if defined(ESP32)
+  updateRate();
+#endif
   if (millis() - lastStep >= STEP_MS) {
     lastStep = millis();
     for (Motor &m : motors) ramp(m);

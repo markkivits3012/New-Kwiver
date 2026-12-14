@@ -43,7 +43,14 @@ NodeMCU's 3.3 V works directly. Before P does anything:
 | GPIO1 | D2 | | **P** |
 | GPIO2 | D6 | | DIR |
 | GPIO42 | D0 | | BRAKE |
+| GPIO7 | – | **S** (bottom row), through a divider | |
+| GPIO41 | – | | **S**, through a divider |
 | GND | GND | GND | GND |
+
+**S** is the board's speed pulse output. It rests at about 5 V (measured 5.1 V on
+the left board), which would damage the S3: put **10k in line and 20k (two 10k in
+series) from the S3 pin to GND**, and check the S3 end reads 2.6-3.4 V before
+connecting it.
 
 On the S3 the left board's pins are on the left header (4, 5, 6) and the right
 board's on the right one (1, 2, 42), seen from above with the USB sockets toward
@@ -90,7 +97,8 @@ more than one board plugged in. Then type, one per line:
 | `B 20` | both backward |
 | `L 20`, `R -15` | one wheel (negative = backward) |
 | `S` | stop and brake now |
-| `STATUS` | each wheel's target and current speed |
+| `STATUS` | each wheel's target and current power, its pulse count and pulses per second |
+| `Z` | zero the pulse counts (then turn a wheel 10 times by hand and type `STATUS`) |
 
 Start each wheel alone at 10% (`L 10`, then `R 10`). If one turns backward
 for "forward", flip its `rev` in `src/main.cpp`. Speed ramps up and down

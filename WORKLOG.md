@@ -4,6 +4,30 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Both wheels running from the S3, Dec 14 2026
+
+- **Both motors run and answer every command** (`F`/`B`/`L`/`R`/`S`) on the
+  bench, wheels off the ground, on a **20 V 3 A wall supply**. The left wheel
+  runs from 2 % to 30 %. Both go forward on a positive command: `rev` is true
+  for the left, false for the right.
+- **Right motor's pins moved** to the S3's right header, to suit the layout
+  (S3 between the two boards): **GPIO1 = P, GPIO2 = DIR, GPIO42 = BRAKE**.
+  Left stays on 4/5/6. 10k pull-downs on 1 and 4, 10k pull-ups to 3V3 on 6
+  and 42. This replaces the pins in the Dec 12 table below.
+- **Timed stop is gentler:** when a command's 3 s run out the wheels ramp down,
+  then brake (`S` still stops at once). Meant to avoid current surging back
+  into the battery. For a longer bench run, build once with
+  `PLATFORMIO_BUILD_FLAGS=-DRUN_SECS=30`; never leave that on the cart.
+- **40 V Ryobi pack: not solved.** On Dec 13 both wheels ran briefly on it,
+  then it read 39 V open but 2.1 V with either controller connected. Controllers
+  aren't shorted, wires since replaced. Suspects: the pack's protection tripping
+  (hard brake or the boards' inrush) or a bad connection. Not retried.
+- **Lessons:** fuses go in the **positive** leads. Dud USB-C cables cost a
+  morning (no data, or no power): the S3 shows up as a CH343 (COM21 here) on
+  its COM/UART socket. A loose signal wire stopped the left motor.
+- **Next:** retry the 40 V pack with one controller, checking its voltage
+  before and after each run.
+
 ## Wheel motors on the ESP32-S3, Dec 12 2026
 
 - **Test rig built:** both hoverboard motors on a platform, two ZS-X11H

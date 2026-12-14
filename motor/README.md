@@ -12,7 +12,9 @@ ground.
 ## Safety first
 
 - **Wheels off the ground** (cart on blocks) until the code is trusted.
-- **A fuse in each board's battery lead**: the boards have none. **Check the
+- **A fuse in each board's positive battery lead**: the boards have none. Not in
+  the negative: if that one blows, the current returns through the signal ground,
+  the ESP32 and the PC's USB. **Check the
   power polarity twice**: reversed, it destroys a board.
 - A way to cut battery power by hand (switch or connector) within reach.
 - Speed is capped at 30% in the firmware (`MAX_PCT`) while testing.
@@ -38,12 +40,14 @@ NodeMCU's 3.3 V works directly. Before P does anything:
 | GPIO4 | D1 | **P** (bottom row, soldered) | |
 | GPIO5 | D5 | DIR (screw terminal) | |
 | GPIO6 | D7 | BRAKE | |
-| GPIO7 | D2 | | **P** |
-| GPIO15 | D6 | | DIR |
-| GPIO16 | D0 | | BRAKE |
+| GPIO1 | D2 | | **P** |
+| GPIO2 | D6 | | DIR |
+| GPIO42 | D0 | | BRAKE |
 | GND | GND | GND | GND |
 
-On the S3 the six are in a row on one header (4, 5, 6, 7, 15, 16). They float
+On the S3 the left board's pins are on the left header (4, 5, 6) and the right
+board's on the right one (1, 2, 42), seen from above with the USB sockets toward
+you. They float
 while the chip starts, so fit a **10k from each P line to GND** and a **10k
 from each BRAKE line to 3V3**: the wheels stay still and braked until the
 firmware runs. The S3 runs from the 5 V supply on its **5V** pin; don't plug
@@ -82,7 +86,7 @@ more than one board plugged in. Then type, one per line:
 
 | Command | Does |
 |---|---|
-| `F 20` | both wheels forward at 20% (for 3 s, then stop) |
+| `F 20` | both wheels forward at 20% (for 3 s, then slow to a stop) |
 | `B 20` | both backward |
 | `L 20`, `R -15` | one wheel (negative = backward) |
 | `S` | stop and brake now |

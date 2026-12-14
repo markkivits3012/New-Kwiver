@@ -4,7 +4,7 @@
 // off the ground; later the Pi sends the same commands over USB.
 //
 // It fails safe on its own, whatever the other end does:
-// - a drive command lasts RUN_MS at most, then the wheels stop and brake: a lost link,
+// - a drive command lasts RUN_MS at most, then the wheels slow down, stop and brake: a lost link,
 //   a crash on the Pi or a forgotten test can't leave them turning
 // - speed ramps (no jerks), direction only changes once a wheel has stopped,
 //   and speed is capped at MAX_PCT while testing
@@ -16,7 +16,10 @@
 #include <Arduino.h>
 
 static const int MAX_PCT = 30;           // raise once the cart is trusted
-static const uint32_t RUN_MS = 3000;     // a drive command lasts this long unless repeated
+#ifndef RUN_SECS
+#define RUN_SECS 3   // for a bench test, build with -DRUN_SECS=30; never on the cart
+#endif
+static const uint32_t RUN_MS = RUN_SECS * 1000UL;  // a drive command lasts this long unless repeated
 static const uint32_t STEP_MS = 20;      // ramp: 1% every 20 ms, 0 to 30% in 0.6 s
 static const uint32_t DIR_SETTLE_MS = 300;  // at a standstill this long before reversing
 
@@ -34,13 +37,14 @@ struct Motor {
 };
 
 #if defined(ESP32)
-// ESP32-S3 DevKitC-1: six pins in a row on one header (4, 5, 6, 7, 15, 16), none of
-// them a boot-strapping, flash or PSRAM pin. They float while the chip resets, so a
+// ESP32-S3 DevKitC-1: the left motor on the left header (4, 5, 6), the right motor on
+// the right one (1, 2, 42), as the boards sit on either side of it. None is a
+// boot-strapping, flash or PSRAM pin. They float while the chip resets, so a
 // 10k pull-down on each speed line and a 10k pull-up (to 3V3) on each brake line keep
 // the wheels still and braked until the firmware takes over.
 Motor motors[2] = {
   {"left", 4, 5, 6, true},      // speed GPIO4, direction GPIO5, brake GPIO6 (rev: ran backward)
-  {"right", 7, 15, 16, false},  // speed GPIO7, direction GPIO15, brake GPIO16
+  {"right", 1, 2, 42, false},   // speed GPIO1, direction GPIO2, brake GPIO42
 };
 #else
 // NodeMCU labels: D1 = GPIO5, D2 = GPIO4, D5 = GPIO14, D6 = GPIO12, D7 = GPIO13,
@@ -79,6 +83,17 @@ void stopNow(const char *why) {
     apply(m);
   }
   if (running) Serial.printf("stopped: %s\n", why);
+  running = false;
+}
+
+// Time's up: ramp down, then brake. Braking hard from speed throws current back at the
+// battery, which can trip its protection; S still stops at once.
+void easeOff() {
+  for (Motor &m : motors) {
+    m.target = 0;
+    apply(m);
+  }
+  Serial.println("time up, slowing to a stop (repeat the command to keep going)");
   running = false;
 }
 
@@ -163,7 +178,7 @@ void loop() {
       buf += ch;
     }
   }
-  if (running && (int32_t)(millis() - runUntil) >= 0) stopNow("time up (repeat the command to keep going)");
+  if (running && (int32_t)(millis() - runUntil) >= 0) easeOff();
   if (millis() - lastStep >= STEP_MS) {
     lastStep = millis();
     for (Motor &m : motors) ramp(m);

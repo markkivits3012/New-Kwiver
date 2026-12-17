@@ -4,7 +4,61 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## PICK UP HERE: wheel speed control, Dec 14 2026
+## PICK UP HERE: both controllers dead, new ones ordered, Dec 17 2026
+
+**Where it stands:** after the S dividers went in (Dec 16), **neither wheel
+drives**. Two new ZS-X11H boards are on order; wait for them.
+
+- **Firmware is fine:** the pulse-counting version is flashed and answers.
+  `R 30` gives 0.95 V on GPIO1 *and* on the right board's P pin, and the left
+  BRAKE pin reads 3.18 V when braked. The S3 counts when GPIO7 is tapped to 3V3.
+- **Right board:** powered (40.9 V), brakes and releases on command, gets P,
+  but **won't drive**, even with its divider snipped off. Hall supply 5 V;
+  hall wires read ~1.4 V while turning (the still-wheel check, 0 or 5 V at each
+  stop, wasn't done).
+- **Left board:** powered (40.9 V), gets the brake signal, **doesn't brake**.
+- **S stayed at 5 V** on both boards when turning by hand, brake on or off.
+- The user thinks **both boards were damaged at the P contact**. The divider
+  wires were **soldered onto the boards**.
+- **40 V pack** held 40.9 V at both boards this time, but nothing drew current.
+
+**With the new boards:**
+
+1. **No soldering on the controllers.** Use their header pins/plugs only. Build
+   both dividers on the bench **breadboard**, not hanging in the air: bare joints
+   next to the 40 V and phase wires could put that voltage on the S3.
+2. First run each new board with **only P/DIR/BRAKE/GND** (the Dec 14 wiring)
+   and check `L 10`/`R 10`. Only then add S.
+3. **Dividers (no 10k on hand):** three 4.7k in line, one 22k to GND, ~3.1 V:
+
+   ```
+   S --4.7k--4.7k--4.7k--+-- GPIO7 (right: GPIO41)
+                         |
+                        22k
+                         |
+                        GND
+   ```
+
+   Check the joint reads 2.6-3.4 V before joining it to the S3.
+4. **Noise:** with the right S disconnected, GPIO41 counted **17,757 "pulses"**
+   during one 3 s `R 20` run: the 10 kHz drive picked up by the loose divider
+   wiring. Before trusting counts, add a small capacitor (~1 nF) from each pulse
+   pin to GND and have the firmware ignore pulses closer together than a wheel
+   could make.
+5. **S may only pulse while the board drives** (unconfirmed): if a hand turn
+   gives no count, try `Z`, `L 10`, `STATUS`.
+6. Then the pulse count and speed control steps below.
+
+**Wheel size: build for a change.** The cart will get **10 in diameter wheels**
+(~31.4 in around, vs 20.25 in now). Speed control will work in mph, from two
+numbers at the top of `motor/src/main.cpp`: **wheel distance around** and
+**pulses per turn**. Changing wheels means changing those two and re-measuring
+pulses per turn (10 turns by hand): a bigger hub motor may have a different
+number of magnets. At the same rpm the 10 in wheel goes ~1.55x as fast, so on
+40 V ~0.3 mph per 1 % and walking pace at ~10 %; it also needs ~1.55x the
+torque for the same push. Speed control in mph hides all this from the Pi.
+
+## Speed control plan, Dec 14 2026
 
 **Why:** the percentage sets voltage, not speed, so the cart would slow uphill,
 run on downhill and be weak at low settings. Plan: count each controller's speed

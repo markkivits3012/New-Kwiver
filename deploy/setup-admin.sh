@@ -66,6 +66,8 @@ $DOMAIN {
 }"
 if [ "$DOMAIN" = lan ]; then
   # not encrypted, so refuse the internet even if the router forwards port 80
+  # CF-Connecting-IP is stripped: only a Cloudflare Tunnel (straight to 8090)
+  # may tell the site a visitor's address that way
   WANT="# Written by Kwiver deploy/setup-admin.sh
 :80 {
 	@outside not remote_ip private_ranges
@@ -74,7 +76,9 @@ if [ "$DOMAIN" = lan ]; then
 	request_body {
 		max_size 320MB
 	}
-	reverse_proxy 127.0.0.1:8090
+	reverse_proxy 127.0.0.1:8090 {
+		header_up -CF-Connecting-IP
+	}
 }"
 fi
 if [ -f "$CF" ] && ! grep -q "Written by Kwiver" "$CF" && grep -qv '^\s*\(#.*\)\?$' "$CF" && ! grep -q "file_server" "$CF"; then

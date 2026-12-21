@@ -1337,14 +1337,30 @@ class Handler(BaseHTTPRequestHandler):
                 pass  # the cart lost its connection; it checks the hash and tries again
 
     def _addr(self):
-        """The client's address. Hosted, Caddy on this machine forwards every
-        request and appends the real address to X-Forwarded-For; the last entry
+        """The client's address. Hosted, every request comes from this machine:
+        through a Cloudflare Tunnel (cloudflared), Cloudflare puts the visitor's
+        address in CF-Connecting-IP, overwriting anything the visitor sent;
+        through Caddy (which strips that header), the last X-Forwarded-For entry
         is the one Caddy saw (earlier ones are whatever the client claimed)."""
         peer = self.client_address[0]
         if _cfg["hosted"] and peer in ("127.0.0.1", "::1"):
+            cf = self.headers.get("CF-Connecting-IP", "").strip()
+            if cf:
+                return cf
             fwd = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
             return fwd or peer
         return peer
+
+    def _https(self):
+        """Did the visitor use HTTPS? Hosted without --http (Caddy's own HTTPS),
+        always. With --http (Caddy on the local network, plain http), only those
+        who come in through the Cloudflare Tunnel: Cloudflare sets X-Forwarded-Proto
+        https, and Caddy overwrites the header with what it saw."""
+        if not _cfg["hosted"]:
+            return False
+        if not _cfg["http"]:
+            return True
+        return self.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
 
     def end_headers(self):
         self.send_header("X-Frame-Options", "DENY")
@@ -1473,7 +1489,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(413)
         except ValueError:
             return self.send_error(400)
-        cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}" + ("; Secure" if _cfg["hosted"] and not _cfg["http"] else "")
+        # Secure only for HTTPS visitors: a browser on plain http drops it, and
+        # one that came through the tunnel never sends it back over plain http
+        cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}" + ("; Secure" if self._https() else "")
         if route == "/api/cart/pair":
             return self._reply(*pair_cart(self._addr(), body))
         if route.startswith("/api/site/"):
@@ -1592,7 +1610,8 @@ def main():
                     help="on the internet behind Caddy (HTTPS): no registration (use --add-user), secure cookies,"
                          " client addresses from X-Forwarded-For, no copying into a repo")
     ap.add_argument("--http", action="store_true",
-                    help="with --hosted, on a local network without HTTPS: browsers drop secure cookies there")
+                    help="with --hosted, behind Caddy on a local network without HTTPS (and a Cloudflare Tunnel"
+                         " for outside visitors): secure cookies only for those who come over HTTPS")
     ap.add_argument("--add-user", metavar="NAME", help="make an account (or set a new password) and exit")
     ap.add_argument("--remove-user", metavar="NAME", help="delete an account and exit")
     ap.add_argument("--new-site-key", action="store_true", help="make the Kwiver website's API key and exit")

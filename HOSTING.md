@@ -43,6 +43,56 @@ At home, in this order:
 
 A home address can change; the A record must then change with it.
 
+### At home without opening ports: Cloudflare Tunnel
+
+What we use for `admin.kwivergolf.com` (DNS moved from GoDaddy to Cloudflare,
+Dec 2026). A program on the machine (`cloudflared`) connects **out** to
+Cloudflare; visitors to `https://admin.kwivergolf.com` come down that
+connection. No ports forwarded, the home address stays hidden, it keeps working
+when the address changes or the provider shares one, and Cloudflare provides
+the HTTPS certificate. Free.
+
+```
+ cart / phone ──HTTPS──> Cloudflare ──tunnel──> cloudflared ──> builder.py (127.0.0.1:8090)
+ at home: browser ──http──> Caddy :80 (local network only) ──> builder.py
+```
+
+Leave the site set up with `lan` (step 2): Caddy keeps serving the home network
+over http, and the site marks its sign-in cookie secure for those who come in
+over HTTPS. Through the tunnel it takes each visitor's address from
+Cloudflare's `CF-Connecting-IP` header (Caddy strips that header), so ten wrong
+passwords lock out that visitor, not everyone.
+
+1. **Note the domain's DNS records at GoDaddy** (Domain › DNS): the website's
+   A/CNAME records, and for email the MX, TXT (SPF, verification) and any
+   autodiscover / DKIM CNAMEs. A screenshot is enough.
+2. **Cloudflare:** sign up (free), Add a domain, `kwivergolf.com`, Free plan.
+   It reads the records from GoDaddy: compare with step 1 and add any it
+   missed, **email ones especially**. Leave records it calls "proxied" for the
+   website as they are.
+3. **GoDaddy:** if DNSSEC is on for the domain, turn it off first. Then
+   Domain › Nameservers › Change › "I'll use my own", enter Cloudflare's two
+   (shown in step 2). The domain stays registered at GoDaddy; only who answers
+   for its names moves. Cloudflare emails when it's active (minutes to a day).
+   The website and email should carry on; check both.
+4. **Tunnel:** Cloudflare dashboard › Zero Trust › Networks › Tunnels ›
+   Create a tunnel › Cloudflared, name it `kwiver-admin`. Pick Debian /
+   64-bit: it shows an install command with a long token. Run it on the
+   machine (it installs `cloudflared` as a service that starts at boot). The
+   tunnel shows **Healthy**.
+5. **Public hostname** on the tunnel: subdomain `admin`, domain
+   `kwivergolf.com`, service **HTTP**, URL `127.0.0.1:8090`. Cloudflare makes
+   the DNS record itself.
+6. **Check it** from a phone with Wi-Fi off: `https://admin.kwivergolf.com`
+   shows the sign-in page, and signing in works.
+7. **Carts** (step 4 below): `https://admin.kwivergolf.com`. The Kwiver
+   website uses that address for the API too.
+
+Limits: Cloudflare's free plan takes uploads of **100 MB** at most, so import
+a bigger course file at home (`http://<machine's address>`). Course downloads
+to carts are a few MB. Stopping it: `sudo systemctl stop cloudflared` (the site
+is then home-only again).
+
 ## 1. Copy the repo to the server
 
 From the PC (repo root, committed work only):
@@ -137,4 +187,5 @@ and copy it off the server. Losing `carts.json` means every cart pairs again.
 systemctl status kwiver-admin caddy
 journalctl -u kwiver-admin -n 50
 journalctl -u caddy -n 50        # certificate problems: DNS not pointing here, port 80 closed
+systemctl status cloudflared      # the tunnel (Cloudflare's dashboard also shows Healthy / Down)
 ```

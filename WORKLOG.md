@@ -58,6 +58,38 @@ number of magnets. At the same rpm the 10 in wheel goes ~1.55x as fast, so on
 40 V ~0.3 mph per 1 % and walking pace at ~10 %; it also needs ~1.55x the
 torque for the same push. Speed control in mph hides all this from the Pi.
 
+## Admin site self-hosted on the Ubuntu machine, Dec 21 2026
+
+- **Running at http://192.168.1.125** (Ubuntu 26.04, 7 GB RAM, login `kwiver`,
+  user types sudo): instead of a VPS. Installed with `setup-admin.sh lan`
+  (new: plain http, local network only; `builder.py --http`). Starts at boot.
+- The PC's 10 courses and accounts were copied there Dec 21. **Work on that
+  site now, not the PC's `builder/work`**: they don't sync.
+- Checked from the PC: page and API answer through Caddy, sign-up closed, port
+  8090 not reachable, sign-in works, all 10 courses open. A course build works
+  there (Short Beach, 9 holes, about a minute; then moved to the site's
+  trash). Not yet: a reboot.
+- **First real course download works** (Dec 21, over the local network): the
+  Pi (then 192.168.1.97) points at the site (`set-update-server.sh`), cart
+  `KW-MTFW-98VG` is paired as "Mark Test", New Haven (4.6 MB) downloaded from
+  Check for updates. All 17 files match the PC's copy, and it's the course
+  showing on the cart. Great River is published but not assigned.
+- **Not tried:** publishing a newer version of a course the cart has, a
+  download over a phone hotspot (needs the domain), a power cut mid-install.
+- **For carts elsewhere:** a domain, router forwarding 80 and 443, then
+  `setup-admin.sh <domain>` for HTTPS. Before that, remove the accounts
+  `tester` and `tester2` (copied from the PC).
+
+## GolfKit API: looked at, shelved, Dec 18 2026
+
+GolfKit (api.golfkit.dev) was tested on Tashua Knolls: its ratings, slopes, pars
+and stroke indexes agree with ours. Its terms allow live display only; keeping
+data for the offline Pi needs a registered app (likely the US$990/year Ship
+Plan). **Not worth paying; shelved.** Don't store its output in repo files.
+Free alternative for elevation if wanted: USGS 3DEP lidar (public domain).
+Worth checking against the current card at the course: **hole 13's yardage**
+on the Back, Middle and Forward tees may be out of date in our scorecard.
+
 ## Speed control plan, Dec 14 2026
 
 **Why:** the percentage sets voltage, not speed, so the cart would slow uphill,

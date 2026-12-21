@@ -109,7 +109,7 @@ STATIC = {"/": ("index.html", "text/html"), "/builder.js": ("builder.js", "text/
 PHOTO_TYPES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp"}
 CTYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml"}
 
-_cfg = {"work": None, "register": True, "hosted": False}
+_cfg = {"work": None, "register": True, "hosted": False, "http": False}
 LOGIN_FAILS = 10        # wrong passwords per address per 15 minutes before it's locked out
 _login_fails = {}       # address -> [times]
 _lock = threading.Lock()
@@ -1462,7 +1462,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(413)
         except ValueError:
             return self.send_error(400)
-        cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}" + ("; Secure" if _cfg["hosted"] else "")
+        cookie = "gmb_session={}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}" + ("; Secure" if _cfg["hosted"] and not _cfg["http"] else "")
         if route == "/api/cart/pair":
             return self._reply(*pair_cart(self._addr(), body))
         if route.startswith("/api/site/"):
@@ -1580,10 +1580,13 @@ def main():
     ap.add_argument("--hosted", action="store_true",
                     help="on the internet behind Caddy (HTTPS): no registration (use --add-user), secure cookies,"
                          " client addresses from X-Forwarded-For, no copying into a repo")
+    ap.add_argument("--http", action="store_true",
+                    help="with --hosted, on a local network without HTTPS: browsers drop secure cookies there")
     ap.add_argument("--add-user", metavar="NAME", help="make an account (or set a new password) and exit")
     ap.add_argument("--new-site-key", action="store_true", help="make the Kwiver website's API key and exit")
     args = ap.parse_args()
-    _cfg.update(work=os.path.abspath(args.work), register=not (args.no_register or args.hosted), hosted=args.hosted)
+    _cfg.update(work=os.path.abspath(args.work), register=not (args.no_register or args.hosted), hosted=args.hosted,
+                http=args.http)
     os.makedirs(lib(), exist_ok=True)
     _users.update(read_json(work("users.json"), {}) or {})
     if args.add_user:

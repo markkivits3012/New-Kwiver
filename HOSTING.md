@@ -12,12 +12,19 @@ there too: one library for everyone.
 
 ## What you need
 
-- A VPS with **Ubuntu 24.04 or Debian 12+**, 2 GB RAM (course builds use it),
+- A VPS, or a machine of your own, with **Ubuntu 24.04+ or Debian 12+**, 2 GB RAM (course builds use it),
   20 GB disk. Any provider (Hetzner, DigitalOcean, AWS Lightsail, ...).
   Open ports **22, 80, 443** (80 is only for the certificate).
 - A **subdomain** you own, e.g. `admin.example.com`, with a DNS **A record**
   pointing at the server's address. Set it before step 2: Caddy needs it to
   get the certificate.
+
+**On a machine of your own:** reserve its address in the router. Without a
+domain, use `lan` in place of the domain in step 2: plain http, not encrypted,
+and refused to anyone outside the local network. To reach carts elsewhere:
+point the domain at your internet address, forward ports **80 and 443** (not
+22) from the router to the machine, and run step 2 again with the domain.
+Ubuntu Desktop needs `sudo apt install openssh-server` first.
 
 ## 1. Copy the repo to the server
 

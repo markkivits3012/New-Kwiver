@@ -88,6 +88,11 @@ torque for the same push. Speed control in mph hides all this from the Pi.
   `sudo bash ~/kwiver-update/kwiver/deploy/setup-admin.sh admin.kwivergolf.com`.
 - `tester` and `tester2` are removed (new `builder.py --remove-user NAME`);
   only `markkivits` is left.
+- **Scorecard API key:** the old one expires Dec 22 2026; the new one lasts ~6
+  months (to about June 2027). It's set in two places: the PC's user
+  environment (`ANTHROPIC_API_KEY`) and, for the server,
+  `deploy/set-api-key.sh`. Both set Dec 21; Anthropic accepts both. Not yet
+  tried: reading a card photo on the server (SDK in `/opt/kwiver-admin-sdk`).
 - **Before it's on the internet:** its firewall (ufw) is off; allow 22, 80 and
   443, then enable it. Ubuntu's Caddy is old (2.6.2, 2022): consider Caddy's
   own package source.

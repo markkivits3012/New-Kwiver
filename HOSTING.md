@@ -72,9 +72,11 @@ with `--add-user`, which also resets a password), cookies only over HTTPS, 10
 wrong passwords from one address lock it out for 15 minutes, client addresses
 taken from Caddy, and no "Copy into the repo" (there is none on the server).
 
-Reading scorecard photos needs the `anthropic` package
-(`sudo apt install python3-pip && sudo pip install --break-system-packages anthropic`)
-and `ANTHROPIC_API_KEY=...` in `/etc/kwiver-admin.env` (`chmod 600`), then a restart.
+Reading scorecard photos needs an Anthropic API key and SDK:
+`sudo bash kwiver/deploy/set-api-key.sh` asks for the key without showing it,
+checks it with Anthropic, installs the SDK in `/opt/kwiver-admin-sdk`, saves the key in
+`/etc/kwiver-admin.env` (root only) and restarts the site. Run it again to
+replace a key that expires.
 
 ## 3. Move the library up (once)
 

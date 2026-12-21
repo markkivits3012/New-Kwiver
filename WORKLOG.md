@@ -76,9 +76,21 @@ torque for the same push. Speed control in mph hides all this from the Pi.
   showing on the cart. Great River is published but not assigned.
 - **Not tried:** publishing a newer version of a course the cart has, a
   download over a phone hotspot (needs the domain), a power cut mid-install.
-- **For carts elsewhere:** a domain, router forwarding 80 and 443, then
-  `setup-admin.sh <domain>` for HTTPS. Before that, remove the accounts
-  `tester` and `tester2` (copied from the PC).
+- **For carts elsewhere: PICK UP AT HOME.** The machine moves to the user's
+  home network; follow "At home" in HOSTING.md. Planned address
+  `admin.kwivergolf.com` (GoDaddy DNS; no such record yet). The domain also
+  has a website and Microsoft 365 email: only add the A record, don't change
+  its nameservers or other records. The carts still point at
+  http://192.168.1.125 until then.
+- Ready for the move: address is automatic (DHCP, `enp1s0`), so it will get a
+  new one at home; the current code is in `~/kwiver-update/kwiver` there, so
+  the HTTPS step is
+  `sudo bash ~/kwiver-update/kwiver/deploy/setup-admin.sh admin.kwivergolf.com`.
+- `tester` and `tester2` are removed (new `builder.py --remove-user NAME`);
+  only `markkivits` is left.
+- **Before it's on the internet:** its firewall (ufw) is off; allow 22, 80 and
+  443, then enable it. Ubuntu's Caddy is old (2.6.2, 2022): consider Caddy's
+  own package source.
 
 ## GolfKit API: looked at, shelved, Dec 18 2026
 

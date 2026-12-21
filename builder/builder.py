@@ -8,6 +8,7 @@ out as course files (.zip) or copy into the repo's courses/.
     python3 builder.py --hosted --work /var/lib/kwiver-admin
                                            # on the internet, behind Caddy (HTTPS): see HOSTING.md
     python3 builder.py --work ... --add-user NAME    # make an account or reset its password
+    python3 builder.py --work ... --remove-user NAME # delete an account
     python3 builder.py --work ... --new-site-key     # the Kwiver website's API key (replaces the old one)
 
 Needs what tools/build_all.py needs: internet and Pillow. Everything it keeps
@@ -192,6 +193,16 @@ def add_user(name):
                     "iters": PBKDF2_ITERS, "created": _users.get(name, {}).get("created") or stamp()}
     write_json(work("users.json"), _users)
     print(f"{'Added' if new else 'New password for'} {name}. Restart the site to use it"
+          " (sudo systemctl restart kwiver-admin).")
+
+
+def remove_user(name):
+    """--remove-user: courses they built stay. Restart the site afterwards, like add_user."""
+    if name not in _users:
+        sys.exit(f"no account called {name}; there are: {', '.join(sorted(_users)) or 'none'}")
+    del _users[name]
+    write_json(work("users.json"), _users)
+    print(f"Removed {name}. Left: {', '.join(sorted(_users)) or 'none'}. Restart the site"
           " (sudo systemctl restart kwiver-admin).")
 
 
@@ -1583,6 +1594,7 @@ def main():
     ap.add_argument("--http", action="store_true",
                     help="with --hosted, on a local network without HTTPS: browsers drop secure cookies there")
     ap.add_argument("--add-user", metavar="NAME", help="make an account (or set a new password) and exit")
+    ap.add_argument("--remove-user", metavar="NAME", help="delete an account and exit")
     ap.add_argument("--new-site-key", action="store_true", help="make the Kwiver website's API key and exit")
     args = ap.parse_args()
     _cfg.update(work=os.path.abspath(args.work), register=not (args.no_register or args.hosted), hosted=args.hosted,
@@ -1591,6 +1603,8 @@ def main():
     _users.update(read_json(work("users.json"), {}) or {})
     if args.add_user:
         return add_user(args.add_user)
+    if args.remove_user:
+        return remove_user(args.remove_user)
     if args.new_site_key:
         return new_site_key()
     _carts.update(read_json(work("carts.json"), {}) or {})

@@ -26,6 +26,23 @@ point the domain at your internet address, forward ports **80 and 443** (not
 22) from the router to the machine, and run step 2 again with the domain.
 Ubuntu Desktop needs `sudo apt install openssh-server` first.
 
+At home, in this order:
+
+1. Compare the router's WAN address with what `curl -4 https://api.ipify.org`
+   prints on the machine. Different: the provider shares one address between
+   customers, forwarding can't work, use a tunnel or a VPS instead.
+2. Router: reserve the machine's address, forward TCP 80 and 443 to it. Not 22.
+3. DNS: add an **A record** for the subdomain with that WAN address (TTL 600).
+   Leave the domain's other records alone (website, email).
+4. When `nslookup admin.example.com` gives the WAN address:
+   `sudo bash kwiver/deploy/setup-admin.sh admin.example.com`.
+5. Check it from a phone with Wi-Fi off. Some routers can't open their own
+   outside address from inside: then add the machine's local address and the
+   name to `/etc/hosts` on the computers (and carts) at home.
+6. Point the carts at `https://admin.example.com` (step 4 below).
+
+A home address can change; the A record must then change with it.
+
 ## 1. Copy the repo to the server
 
 From the PC (repo root, committed work only):

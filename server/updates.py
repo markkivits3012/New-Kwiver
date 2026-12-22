@@ -131,6 +131,7 @@ class Updater:
                                      method="GET" if body is None else "POST")
         req.add_header("Authorization", f"Kwiver-Cart {self.cart['id']} {self.cart['secret']}")
         req.add_header("X-Trolley-Client", "1")
+        req.add_header("User-Agent", "Kwiver-Cart/1.0")  # Cloudflare refuses Python's default (error 1010)
         if body is not None:
             req.add_header("Content-Type", "application/json")
         try:

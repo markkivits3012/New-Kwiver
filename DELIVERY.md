@@ -135,7 +135,8 @@ to server: `Authorization: Kwiver-Site <key>`, POSTs with
 `X-Trolley-Client: 1` and JSON. The key comes from
 `builder.py --work <dir> --new-site-key` (printed once; the site keeps its
 SHA-256 in `site.json`; making a new one replaces the old; restart after).
-Every call names the website's `account` id, and sees only that account's
+Send a `User-Agent` of your own: Cloudflare refuses Python's default (403,
+error 1010). Every call names the website's `account` id, and sees only that account's
 requests and carts; the website must only send the signed-in owner's own id.
 
 - `GET /api/site/courses` → published courses `[{id, name, holes, par, version}]`.

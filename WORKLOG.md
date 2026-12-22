@@ -51,12 +51,17 @@ opening ports: Cloudflare Tunnel".
   1. Check the website loads and email **sends and receives** since the move
      (not yet confirmed).
   2. (done: tunnel)
-  3. Route on the tunnel (new dashboard: tunnel › **Add route** ›
-     **Published application**): subdomain `admin`, domain `kwivergolf.com`,
-     service HTTP, URL `127.0.0.1:8090`. Not yet confirmed added.
+  3. (done: route added; https://admin.kwivergolf.com answers from the
+     office, Dec 22)
   4. From a phone off Wi-Fi: `https://admin.kwivergolf.com` shows the
      sign-in page and signing in works.
-  5. Carts: `sudo bash tashua-golf-map/pi/set-update-server.sh https://admin.kwivergolf.com`.
+  5. (done, Dec 22) The Pi (192.168.1.97, office) points at
+     https://admin.kwivergolf.com, still paired, and downloaded Fairchild Red
+     (7.3 MB) through it. Needed a fix: Cloudflare refuses Python's default
+     `User-Agent` (403, error 1010), so `server/updates.py` sends
+     `Kwiver-Cart/1.0`. Only that file was copied to the Pi (old one in
+     `~/golfmap-backups/updates.py.before-cloudflare`): **USB packages from
+     before this fix would undo it.** Not tried: over the phone hotspot.
      The Kwiver website's API uses the same address.
   Free plan: uploads up to 100 MB through the tunnel; import bigger course
   files at home.

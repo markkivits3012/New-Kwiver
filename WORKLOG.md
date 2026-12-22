@@ -31,9 +31,7 @@ opening ports: Cloudflare Tunnel".
   && sudo dpkg -i cloudflared.deb`, then the dashboard's `sudo cloudflared
   service install <token>` (runs at boot as `cloudflared.service`). The first
   tunnel's token got pasted into a chat: that tunnel was to be deleted and a
-  fresh one made; **check only the new tunnel exists** in Zero Trust ›
-  Networks › Tunnels (if the old one still runs: `sudo cloudflared service
-  uninstall`, delete it, make a new one).
+  fresh one made. Confirmed Dec 22: only the new tunnel exists.
 - **DNS moved from GoDaddy to Cloudflare (Dec 22):** domain still registered
   at GoDaddy; nameservers changed to Cloudflare's. Cloudflare's zone has all
   17 records, all **DNS only** (grey cloud), checked against GoDaddy's:
@@ -48,8 +46,7 @@ opening ports: Cloudflare Tunnel".
 - **Domain active on Cloudflare** (Dec 22, dashboard: "Your domain is now
   protected by Cloudflare").
 - **Next:**
-  1. Check the website loads and email **sends and receives** since the move
-     (not yet confirmed).
+  1. (done, Dec 22: the website loads, email sends and receives)
   2. (done: tunnel)
   3. (done: route added; https://admin.kwivergolf.com answers from the
      office, Dec 22)

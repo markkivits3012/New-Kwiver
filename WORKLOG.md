@@ -4,6 +4,51 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Admin site going public: admin.kwivergolf.com via Cloudflare Tunnel, Dec 21-22 2026
+
+The admin server moved home: Ubuntu machine at **192.168.4.186** (home
+network; from the office it's only reachable once the tunnel is up). Plan:
+`https://admin.kwivergolf.com` through a **Cloudflare Tunnel** (cloudflared on
+the machine connects out to Cloudflare: no router ports, home IP hidden,
+HTTPS from Cloudflare). Steps in [HOSTING.md](HOSTING.md), "At home without
+opening ports: Cloudflare Tunnel".
+
+- **Code (5641c4a), tested on a local copy only:** builder.py takes a
+  visitor's address from `CF-Connecting-IP` (so the 10-wrong-passwords
+  lockout is per visitor, not everyone behind the tunnel) and marks the
+  session cookie Secure only for HTTPS visitors (`X-Forwarded-Proto`), so
+  sign-in works through the tunnel and at home over http. setup-admin.sh
+  (`lan`): Caddy strips `CF-Connecting-IP`.
+- **Server not yet confirmed updated to 5641c4a.** From a PC at home: copy the
+  repo over (HOSTING.md step 1, `scp kwiver.tgz kwiver@192.168.4.186:`), then
+  on the machine `rm -rf kwiver && tar xzf kwiver.tgz && sudo bash
+  kwiver/deploy/setup-admin.sh lan`. Keep `lan`.
+- **DNS moved from GoDaddy to Cloudflare (Dec 22):** domain still registered
+  at GoDaddy; nameservers changed to Cloudflare's. Cloudflare's zone has all
+  17 records, all **DNS only** (grey cloud), checked against GoDaddy's:
+  - website (GoDaddy Website Builder): `A @ 76.223.105.230` and
+    `A @ 13.248.243.5` (GoDaddy's "WebsiteBuilder Site" shortcut doesn't
+    carry over; these are what it resolved to), `CNAME www -> kwivergolf.com`
+  - email is **Microsoft 365 via GoDaddy**: MX `kwivergolf-com.mail.protection.outlook.com`
+    (0), TXT `NETORGFT21335114.onmicrosoft.com`, SPF `v=spf1 include:secureserver.net -all`,
+    `_dmarc`, DKIM `selector1/2._domainkey`, autodiscover, msoid, lyncdiscover,
+    sip, SRV `_sip._tls` and `_sipfederationtls._tcp` (priority 100), `email`,
+    `_domainconnect`. Email records must stay grey: proxied breaks Outlook/DKIM.
+- **Next:**
+  1. Wait for Cloudflare's "active" email, then check the website loads and
+     email **sends and receives**. (Was DNSSEC off at GoDaddy? If the domain
+     stops resolving, that's the first suspect.)
+  2. Tunnel: Cloudflare › Zero Trust › Networks › Tunnels › Create ›
+     Cloudflared, name `kwiver-admin`; run its install command **on the
+     Ubuntu machine** (needs to be done from home, or with someone at it).
+  3. Public hostname: `admin` . `kwivergolf.com` → HTTP `127.0.0.1:8090`.
+  4. From a phone off Wi-Fi: `https://admin.kwivergolf.com` shows the
+     sign-in page and signing in works.
+  5. Carts: `sudo bash tashua-golf-map/pi/set-update-server.sh https://admin.kwivergolf.com`.
+     The Kwiver website's API uses the same address.
+  Free plan: uploads up to 100 MB through the tunnel; import bigger course
+  files at home.
+
 ## PICK UP HERE: both controllers dead, new ones ordered, Dec 17 2026
 
 **Where it stands:** after the S dividers went in (Dec 16), **neither wheel

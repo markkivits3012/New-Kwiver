@@ -19,10 +19,21 @@ opening ports: Cloudflare Tunnel".
   session cookie Secure only for HTTPS visitors (`X-Forwarded-Proto`), so
   sign-in works through the tunnel and at home over http. setup-admin.sh
   (`lan`): Caddy strips `CF-Connecting-IP`.
-- **Server not yet confirmed updated to 5641c4a.** From a PC at home: copy the
-  repo over (HOSTING.md step 1, `scp kwiver.tgz kwiver@192.168.4.186:`), then
-  on the machine `rm -rf kwiver && tar xzf kwiver.tgz && sudo bash
-  kwiver/deploy/setup-admin.sh lan`. Keep `lan`.
+- **Server updated to 5641c4a (Dec 22):** SSH user `kwiver`, host
+  `kwiver-course-manager` (192.168.4.186). Copied with `git archive` + `scp`,
+  then `sudo bash kwiver/deploy/setup-admin.sh lan`; `CF-Connecting-IP` is in
+  `/opt/kwiver-admin/builder/builder.py` and `/etc/caddy/Caddyfile`.
+- **Tunnel up (Dec 22):** Cloudflare Zero Trust tunnel `kwiver-admin`,
+  **Healthy**, one replica on `kwiver-course-manager`. `cloudflared` came from
+  Cloudflare's .deb (Ubuntu "resolute" has no apt package without Cloudflare's
+  repo): `curl -L -o cloudflared.deb
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+  && sudo dpkg -i cloudflared.deb`, then the dashboard's `sudo cloudflared
+  service install <token>` (runs at boot as `cloudflared.service`). The first
+  tunnel's token got pasted into a chat: that tunnel was to be deleted and a
+  fresh one made; **check only the new tunnel exists** in Zero Trust ›
+  Networks › Tunnels (if the old one still runs: `sudo cloudflared service
+  uninstall`, delete it, make a new one).
 - **DNS moved from GoDaddy to Cloudflare (Dec 22):** domain still registered
   at GoDaddy; nameservers changed to Cloudflare's. Cloudflare's zone has all
   17 records, all **DNS only** (grey cloud), checked against GoDaddy's:
@@ -34,14 +45,15 @@ opening ports: Cloudflare Tunnel".
     `_dmarc`, DKIM `selector1/2._domainkey`, autodiscover, msoid, lyncdiscover,
     sip, SRV `_sip._tls` and `_sipfederationtls._tcp` (priority 100), `email`,
     `_domainconnect`. Email records must stay grey: proxied breaks Outlook/DKIM.
+- **Domain active on Cloudflare** (Dec 22, dashboard: "Your domain is now
+  protected by Cloudflare").
 - **Next:**
-  1. Wait for Cloudflare's "active" email, then check the website loads and
-     email **sends and receives**. (Was DNSSEC off at GoDaddy? If the domain
-     stops resolving, that's the first suspect.)
-  2. Tunnel: Cloudflare › Zero Trust › Networks › Tunnels › Create ›
-     Cloudflared, name `kwiver-admin`; run its install command **on the
-     Ubuntu machine** (needs to be done from home, or with someone at it).
-  3. Public hostname: `admin` . `kwivergolf.com` → HTTP `127.0.0.1:8090`.
+  1. Check the website loads and email **sends and receives** since the move
+     (not yet confirmed).
+  2. (done: tunnel)
+  3. Route on the tunnel (new dashboard: tunnel › **Add route** ›
+     **Published application**): subdomain `admin`, domain `kwivergolf.com`,
+     service HTTP, URL `127.0.0.1:8090`. Not yet confirmed added.
   4. From a phone off Wi-Fi: `https://admin.kwivergolf.com` shows the
      sign-in page and signing in works.
   5. Carts: `sudo bash tashua-golf-map/pi/set-update-server.sh https://admin.kwivergolf.com`.

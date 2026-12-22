@@ -5,6 +5,7 @@ logs/
 /dist/
 .pio/
 builder/work/
+website/work/
 
 # Anthropic API key for the course admin site; never commit
 API.txt

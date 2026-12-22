@@ -22,6 +22,7 @@ Python server. **The Pi has no internet on the course.**
 | `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `pair-remote.sh`, `gpio-serial.sh` (GPS on UART5, bridge on UART2), `golf-map.service` |
 | `tools/` | Course building (`new_course.py`, `build_all.py`, `build_course.py`, fetchers), `make_update.py` (USB package) |
 | `builder/` | Kwiver Golf course admin site: PC-only web page with a shared course library in `builder/work/courses/` (build from OSM, preview, scorecard, keep-out areas, download/copy to repo). `map.js` draws courses; `cardreader.py` reads scorecard photos with Claude (optional `anthropic` SDK + `ANTHROPIC_API_KEY`, PC only); logos in `Images/`. May use the PC's internet, never runs on the Pi |
+| `website/` | Kwiver Golf website (kwivergolf.com): `website.py` (stdlib server: accounts by invitation, talks to the admin site with a site key) and `web/` (public page, owner area). Runs on the admin server, never on the Pi |
 | `_pi-snapshot/` | Gitignored raw copy taken from the Pi. Reference only; never edit |
 
 ## Hard constraints

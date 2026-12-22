@@ -1,0 +1,40 @@
+# The Kwiver Golf website, next to the course admin site. Installed by
+# deploy/setup-website.sh to /etc/systemd/system/kwiver-website.service.
+[Unit]
+Description=Kwiver Golf website
+After=network.target kwiver-admin.service
+
+[Service]
+Type=simple
+User=kwiverweb
+Group=kwiverweb
+# KWIVER_SITE_KEY=... and KWIVER_CONTACT=... Root-only file.
+EnvironmentFile=/etc/kwiver-website.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/kwiver-website/website.py --bind 127.0.0.1 --port 8100 --work /var/lib/kwiver-website --admin http://127.0.0.1:8090
+StateDirectory=kwiver-website
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=3
+
+# Least privilege: reads /opt/kwiver-website, writes only /var/lib/kwiver-website,
+# talks only to this machine (the tunnel and the admin site), never the internet.
+IPAddressDeny=any
+IPAddressAllow=localhost
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -170,6 +170,49 @@ sudo systemctl restart kwiver-admin
 
 Running it again makes a new key and the old one stops working.
 
+## The Kwiver website (kwivergolf.com)
+
+`website/` is the public page plus the owner area (`/owner`): owners see their
+carts, ask for courses and get pairing codes. It runs on the same machine as
+the admin site, on 127.0.0.1:8100, and only the tunnel reaches it. It sends no
+email: staff make invite and reset links on its **Owners** page and send them.
+
+```
+ visitor ──HTTPS──> Cloudflare ──tunnel──> cloudflared ──> website.py (127.0.0.1:8100)
+                                                              └─ site key ─> builder.py (127.0.0.1:8090)
+```
+
+1. **Set it up** (copy the repo over first, step 1 above):
+
+   ```bash
+   sudo bash kwiver/deploy/setup-website.sh you@example.com
+   ```
+
+   The address is shown on the public page; leave it out to show none. The
+   first run makes the site key itself (so step 5 above isn't needed), restarts
+   the admin site, and asks for your email, name and a password: the first
+   staff account. It ends with `WEBSITE READY`. Re-run it to update the website.
+2. **Try it before it's public:** in the Cloudflare tunnel add the public
+   hostname `new.kwivergolf.com` › HTTP › `127.0.0.1:8100`, and open
+   `https://new.kwivergolf.com`.
+3. **Go live:** in Cloudflare DNS note, then delete, the records that show
+   GoDaddy's page: the two **A** records for `kwivergolf.com` and the **CNAME**
+   `www`. Leave every email record (MX, TXT, autodiscover and so on) alone.
+   Then add tunnel hostnames `kwivergolf.com` and `www.kwivergolf.com`, both
+   HTTP › `127.0.0.1:8100`, and remove `new`. To go back: delete the two
+   hostnames and put the noted records back.
+4. **Invite owners:** sign in at `https://kwivergolf.com/owner`, Owners ›
+   Make invite link. Make links at the final address: they contain it.
+5. **Carts already paired** without the website don't show there: the owner
+   asks for its courses for "a new cart", staff approve, and the cart takes the
+   code with Settings › Updates › **Pair again**.
+
+Accounts are in `/var/lib/kwiver-website` (back it up too: a lost `owners.json`
+means new account ids, so owners' carts pair again). The key is in
+`/etc/kwiver-website.env` (root only). Forgot the staff password:
+`sudo -u kwiverweb python3 /opt/kwiver-website/website.py --work /var/lib/kwiver-website --add-staff EMAIL "NAME"`,
+then `sudo systemctl restart kwiver-website`. Logs: `journalctl -u kwiver-website`.
+
 ## Updating the site
 
 Copy in a newer repo (step 1) and run `setup-admin.sh` again: it swaps the code

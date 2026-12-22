@@ -4,6 +4,23 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Kwiver website, Dec 22 2026 (built, not on the server yet)
+
+`website/`: public page for kwivergolf.com and the owner area (carts, course
+requests, pairing codes; staff make invite and reset links). Setup is
+`deploy/setup-website.sh`; steps in [HOSTING.md](HOSTING.md), "The Kwiver website".
+
+- **Decided:** full website replacing GoDaddy's Coming Soon page; owners by
+  invitation only; no email from the site at first.
+- **Tested on the PC** against a scratch admin site: accounts, invites, resets,
+  lockout, owners kept apart, request › approve › pair › decline, and the pages
+  in Chrome at desktop and phone width.
+- **Not tested:** `setup-website.sh` and the service on the Ubuntu machine
+  (syntax and key handling only), through the tunnel, with a real cart.
+- **Next (at home):** run the setup, try it at `new.kwivergolf.com`, then
+  switch kwivergolf.com over. Mark to check the public page's wording (a
+  draft written from the README) and supply photos of the cart if wanted.
+
 ## Admin site going public: admin.kwivergolf.com via Cloudflare Tunnel, Dec 21-22 2026
 
 The admin server moved home: Ubuntu machine at **192.168.4.186** (home

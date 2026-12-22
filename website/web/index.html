@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kwiver Golf · GPS course maps for your golf cart</title>
+<meta name="description" content="Kwiver shows every hole from above, with yardages to the green, on a touchscreen in your golf cart. It works without an internet connection on the course.">
+<meta property="og:title" content="Kwiver Golf">
+<meta property="og:description" content="GPS course maps for your golf cart.">
+<meta property="og:image" content="https://kwivergolf.com/img/map.jpg">
+<link rel="icon" href="/img/kwiver-tee-navy.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="public">
+<header class="top">
+  <a href="/" class="brand"><img src="/img/kwiver-tee-reversed.svg" alt=""><span><b>KWIVER</b> GOLF</span></a>
+  <nav><a href="#screens">On the cart</a><a href="#courses">Courses</a><a href="/owner" class="btn sky">Owner sign-in</a></nav>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <p class="kicker">Coming soon</p>
+      <h1>Every hole from above, right on your cart.</h1>
+      <p class="lead">Kwiver is a GPS course map on a touchscreen in your golf cart. See the hole, know your
+        yardage and keep your score, with no phone and no signal needed on the course.</p>
+      <p><a href="#screens" class="btn sky">See it in action</a></p>
+    </div>
+    <figure class="device"><img src="/img/map.jpg" width="1600" height="960"
+      alt="The Kwiver screen on hole 1: an aerial view of the hole beside the yards to the back, center and front of the green"></figure>
+  </div>
+</section>
+
+<section class="wrap feats">
+  <div><h3>Yards that move with you</h3><p>Distances to the front, center and back of the green, measured from where the cart is. Tap the map for the yards to any spot.</p></div>
+  <div><h3>Your clubs, suggested</h3><p>Enter how far you hit each club, and Kwiver suggests one for the shot ahead.</p></div>
+  <div><h3>No signal? No problem</h3><p>The courses live on the cart. Once they're there, a round needs no internet at all.</p></div>
+</section>
+
+<section id="screens" class="wrap shots">
+  <div class="shot">
+    <figure class="device"><img src="/img/view3d.jpg" width="1600" height="960" loading="lazy" alt="A hole in 3D on the Kwiver screen"></figure>
+    <div><h2>Fly the hole before you play it</h2><p>A flyover plays as you reach each hole. Switch to 3D to see the rise and fall of the ground between you and the green.</p></div>
+  </div>
+  <div class="shot flip">
+    <figure class="device"><img src="/img/score.jpg" width="1600" height="960" loading="lazy" alt="The Kwiver scorecard, partway through a round"></figure>
+    <div><h2>Keep score with big buttons</h2><p>Gross, to par and net add up as you go. Give it your handicap index and it works out your strokes for the tees you play.</p></div>
+  </div>
+  <p class="small muted">Real Kwiver screens, replaying a drive around Tashua Knolls in Trumbull, Connecticut.
+    Map data © OpenStreetMap contributors. Imagery: USDA NAIP. Terrain: USGS.</p>
+</section>
+
+<section id="courses" class="band">
+  <div class="wrap">
+    <h2>Courses ready to play</h2>
+    <p class="muted" id="courseNote">Owners can ask for any course. When it's ready, the cart downloads it over Wi-Fi or a phone hotspot.</p>
+    <ul class="courses" id="courseList"></ul>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap"><span>© 2026 Kwiver Golf</span><span id="contact"></span><a href="/owner">Owner sign-in</a></div>
+</footer>
+<script src="/home.js"></script>
+</body>
+</html>

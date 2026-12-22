@@ -130,6 +130,7 @@ Decided (Dec 10 2026):
 
 ## 6. Requests from the Kwiver website
 
+The website is in `website/` (setup: [HOSTING.md](HOSTING.md), "The Kwiver website").
 The website (separate, its own owner accounts) talks to the admin site server
 to server: `Authorization: Kwiver-Site <key>`, POSTs with
 `X-Trolley-Client: 1` and JSON. The key comes from

@@ -44,8 +44,10 @@ struct Motor {
 // 10k pull-down on each speed line and a 10k pull-up (to 3V3) on each brake line keep
 // the wheels still and braked until the firmware takes over.
 Motor motors[2] = {
-  {"left", 4, 5, 6, true},      // speed GPIO4, direction GPIO5, brake GPIO6 (rev: ran backward)
-  {"right", 1, 2, 42, false},   // speed GPIO1, direction GPIO2, brake GPIO42
+  // rev true on both: with the DIR transistors, forward is DIR pulled to 0 V on each
+  // board (measured Dec 26), i.e. the S3 pin high
+  {"left", 4, 5, 6, true},      // speed GPIO4, direction GPIO5, brake GPIO6
+  {"right", 1, 2, 42, true},    // speed GPIO1, direction GPIO2, brake GPIO42
 };
 #else
 // NodeMCU labels: D1 = GPIO5, D2 = GPIO4, D5 = GPIO14, D6 = GPIO12, D7 = GPIO13,
@@ -58,6 +60,16 @@ Motor motors[2] = {
 #endif
 
 static const uint32_t PWM_HZ = 10000;  // inside the board's 1-20 kHz
+
+#if defined(ESP32)
+// The second pair of ZS-X11H boards pulls DIR up to 5 V and reads the S3's 3.3 V as
+// low, so DIR goes through an NPN transistor (S8050: base via 4.7k from the S3 pin,
+// collector to DIR, emitter to GND): S3 high pulls DIR low, S3 low lets the board's
+// own pull-up take it to 5 V. That inverts the pin.
+static const bool DIR_VIA_TRANSISTOR = true;
+#else
+static const bool DIR_VIA_TRANSISTOR = false;
+#endif
 
 #if defined(ESP32)
 // Each board's S output pulses as its wheel turns (0-5 V, so through a divider: 10k in
@@ -96,7 +108,7 @@ bool running = false;
 
 void apply(Motor &m) {
   bool fwd = m.now >= 0;
-  digitalWrite(m.dir, fwd != m.rev ? HIGH : LOW);
+  digitalWrite(m.dir, (fwd != m.rev) != DIR_VIA_TRANSISTOR ? HIGH : LOW);
   digitalWrite(m.brake, m.now == 0 && m.target == 0 ? HIGH : LOW);
   speedOut(m, abs(m.now));
 }

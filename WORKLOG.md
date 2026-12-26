@@ -4,6 +4,45 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## PICK UP HERE (motors): both wheels running on the new boards, Dec 26 2026
+
+- **Two new ZS-X11H V2 boards, nothing soldered on them.** Speed goes to each
+  board's **`0-5V` screw terminal** through **4.7k in line + 10 uF to GND** on
+  the breadboard (smooths the S3's PWM into a steady voltage; raw PWM there only
+  hums). DIR, BRAKE, GND on screw terminals; "external PWM" pads left open.
+  Wiring in [motor/README.md](motor/README.md). No firmware change.
+- **Both wheels respond** to `L`/`R` 10, 20, 30 and run together on `F 10/20/30`
+  (40 V Ryobi, wheels off the ground).
+- `0-5V` reads ~**0.6 V at 30%** (0.4 at 20, 0.2 at 10): the board's input
+  loads the 4.7k, so top speed is limited (fine for walking pace).
+- At `L 10` the wheel can be **stopped by hand**: the board sets voltage, not
+  speed. Speed control (planned `V` in mph) fixes this. Don't hold a driven
+  wheel: these boards' stall protection can cut it until the battery is
+  power-cycled (that was first suspected when the left went dead; it turned
+  out to be a **bad hall-wire contact**, fixed by rewiring).
+- Seen once: a **quarter turn of the left wheel when the S3's USB was
+  plugged in**. The startup resistors (GPIO4/1 to GND, GPIO6/42 to 3V3) are
+  meant to stop that: **check it's gone** (battery on, plug USB / tap RESET).
+- **Brakes don't feel stiff** at rest on the new boards, though the firmware
+  reports "braked": measure BRAKE to GND at rest (~3.2 V expected). These may
+  only brake hard while moving.
+- Monitor: from the repo root PlatformIO opens at 9600: add `--baud 115200
+  --echo` (or run it from `motor/`), plus `--rts 0 --dtr 0`. S3 was on COM31.
+- **DIR doesn't work from the S3 on these boards:** each wheel turned one way
+  whatever the command (left clockwise, right anticlockwise). DIR measured 3 V /
+  0 V from the S3 as intended, but the board pulls DIR to 5 V and reads 3 V as
+  low; DIR left open read 5 V and reversed the wheel. Fix: an **S8050 NPN per
+  board** (S3 pin via 4.7k to base, collector to DIR, emitter to GND), and the
+  firmware inverts the DIR pin (`DIR_VIA_TRANSISTOR`). The "right runs backward"
+  seen first was this. With the transistors in, **DIR at 0 V = forward on both
+  boards**, so both wheels' `rev` is true (with the inverted pin). The `B` mix-up (left forward, right
+  backward) was the same cause. Check BRAKE the same way (it may want 5 V too).
+- **Next:** speed
+  feedback from **one hall wire per motor** through a divider (three 4.7k in
+  line + 22k to GND) into GPIO7 / GPIO41, a ~1 nF cap to GND and a firmware
+  minimum gap between pulses; measure pulses per wheel turn (10 turns by
+  hand); then speed control in mph and the dead-zone mapping.
+
 ## Kwiver website, Dec 22 2026 (built, not on the server yet)
 
 `website/`: public page for kwivergolf.com and the owner area (carts, course
@@ -80,7 +119,7 @@ opening ports: Cloudflare Tunnel".
   Free plan: uploads up to 100 MB through the tunnel; import bigger course
   files at home.
 
-## PICK UP HERE: both controllers dead, new ones ordered, Dec 17 2026
+## Both controllers dead, new ones ordered, Dec 17 2026 (replaced: see Dec 26)
 
 **Where it stands:** after the S dividers went in (Dec 16), **neither wheel
 drives**. Two new ZS-X11H boards are on order; wait for them.

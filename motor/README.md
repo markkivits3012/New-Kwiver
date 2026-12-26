@@ -23,55 +23,82 @@ ground.
 
 ## Wiring
 
-Our boards are **ZS-X11H V2**. The speed signal is PWM, so it goes to the
-**P** pin on the small row along the bottom edge (G S V P G, left to right),
-**not** to the `0-5V` screw terminal: that one wants a steady voltage, and PWM
-on it only makes the motor hum. P takes 2.5-5 V PWM at 50 Hz-20 kHz, so the
-NodeMCU's 3.3 V works directly. Before P does anything:
+Our boards are **ZS-X11H V2**. **Nothing is soldered onto them**: since the
+second pair (Dec 26) the speed goes to the **`0-5V` screw terminal**, smoothed
+on the breadboard, and everything else to screw terminals. (The first pair used
+the bottom-row **P** pin, which meant a wire soldered into its hole and a solder
+blob across the "external PWM" pads; both boards died after more wires were
+soldered on. Leave those pads open.)
 
-- **Short the "external PWM" solder pads** under the heatsink (a blob of
-  solder across the two empty pads; the maker's picture marks them "usually
-  off, external PWM signal input short connected").
-- Turn the **blue speed knob fully anticlockwise** (minimum). V2 has no
-  jumper cap.
+`0-5V` wants a steady voltage: raw PWM on it only makes the motor hum. A
+resistor and capacitor per board turn the S3's 10 kHz PWM into one:
 
-| ESP32-S3 | NodeMCU (old) | Left board | Right board |
-|---|---|---|---|
-| GPIO4 | D1 | **P** (bottom row, soldered) | |
-| GPIO5 | D5 | DIR (screw terminal) | |
-| GPIO6 | D7 | BRAKE | |
-| GPIO1 | D2 | | **P** |
-| GPIO2 | D6 | | DIR |
-| GPIO42 | D0 | | BRAKE |
-| GPIO7 | – | **S** (bottom row), through a divider | |
-| GPIO41 | – | | **S**, through a divider |
-| GND | GND | GND | GND |
+```
+S3 GPIO4 --[4.7k]--+-- left board 0-5V          (right: GPIO1 -> right board 0-5V)
+                   |
+                [10 uF]   electrolytic: stripe / - leg to GND
+                   |
+                  GND --- board GND and S3 GND
+```
 
-**S** is the board's speed pulse output. It rests at about 5 V (measured 5.1 V on
-the left board), which would damage the S3: put **10k in line and 20k (two 10k in
-series) from the S3 pin to GND**, and check the S3 end reads 2.6-3.4 V before
-connecting it.
+The board's input loads it: `0-5V` reads about **0.6 V at 30%** (0.4 V at 20,
+0.2 V at 10), so the top speed is limited; fine for walking pace. Turn the
+**blue speed knob fully anticlockwise** (minimum).
+
+| ESP32-S3 | Left board | Right board |
+|---|---|---|
+| GPIO4 | **0-5V**, through 4.7k + 10 uF | |
+| GPIO5 | DIR, through an NPN transistor (below) | |
+| GPIO6 | BRAKE | |
+| GPIO1 | | **0-5V**, through 4.7k + 10 uF |
+| GPIO2 | | DIR, through an NPN transistor |
+| GPIO42 | | BRAKE |
+| GND | GND | GND |
+
+**DIR needs a transistor on these boards.** DIR is pulled up to 5 V on the board
+and reads the S3's 3.3 V as low, so a direct wire leaves each wheel stuck in one
+direction (measured Dec 26: DIR switched 3 V / 0 V, the wheel never changed; DIR
+left open read 5 V and reversed it). Per board, an NPN (S8050, 2N2222, 2N3904,
+BC547; flat face toward you, legs down: E B C):
+
+```
+S3 GPIO5 --[4.7k]-- B          (right: GPIO2)
+board DIR ---------- C
+GND ---------------- E         (board GND and S3 GND)
+```
+
+S3 high pulls DIR to 0 V; S3 low lets the board take it to 5 V. The firmware
+inverts the pin for it (`DIR_VIA_TRANSISTOR`). BRAKE may want more than 3.3 V
+too (the brakes don't grip at rest): not yet checked.
+
+GPIO7 and GPIO41 count speed pulses, but **nothing is wired to them yet**
+(they pick up noise: ignore their counts). The board's **S** output is a
+bottom-row hole too, so the plan is to read **one motor hall wire** instead,
+from the breadboard, through a divider (the hall lines are 0-5 V): three 4.7k
+in line and a 22k to GND gives ~3.1 V.
+
+(The NodeMCU build, `-e nodemcu`, still uses D1/D5/D7 and D2/D6/D0 for speed,
+direction and brake.)
 
 On the S3 the left board's pins are on the left header (4, 5, 6) and the right
 board's on the right one (1, 2, 42), seen from above with the USB sockets toward
 you. They float
-while the chip starts, so fit a **10k from each P line to GND** and a **10k
-from each BRAKE line to 3V3**: the wheels stay still and braked until the
+while the chip starts, so fit a **10k (or 4.7k) from GPIO4 and GPIO1 to GND**,
+at the S3 side of the 4.7k, and from **GPIO6 and GPIO42 to 3V3**: the wheels stay still and braked until the
 firmware runs. The S3 runs from the 5 V supply on its **5V** pin; don't plug
 its USB into a PC at the same time (the two supplies would feed each other):
 unplug the 5 V to flash it.
 
 The screw terminals on the control side are, top to bottom: 5V (an output:
-leave it), 0-5V (unused), GND, DIR, BRAKE (on at 2.5-5 V), STOP (active low;
+leave it), 0-5V (speed, through the 4.7k + 10 uF), GND, DIR, BRAKE (on at 2.5-5 V), STOP (active low;
 leave it unconnected).
 
 - **GND to each board's signal ground is required**, or nothing works.
-- A 10k resistor from each speed line to GND keeps the wheels still while
-  the NodeMCU boots or is unplugged.
 - Hall wires (thin): the board's 5-wire plug to the motor's, name to name
   (5V, GND, Ha, Hb, Hc). Phases (thick): **MA green, MB blue, MC yellow**
-  worked on the left motor (yellow/green/blue in order needed a push to
-  start). With the halls fixed, the right phase order starts the wheel on its
+  worked on the left motor, on both pairs of boards (yellow/green/blue in
+  order needed a push to start). A bad hall contact stops a wheel dead: check
+  those first. With the halls fixed, the right phase order starts the wheel on its
   own, smooth and quiet at low current; try the 6 orders, power off between.
 - Test with a supply that can give **5 A or more**: at 800 mA the motor only
   hummed.

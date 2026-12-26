@@ -37,6 +37,19 @@ what's next). Details belong in the docs it links to; keep this short.
   seen first was this. With the transistors in, **DIR at 0 V = forward on both
   boards**, so both wheels' `rev` is true (with the inverted pin). The `B` mix-up (left forward, right
   backward) was the same cause. Check BRAKE the same way (it may want 5 V too).
+- **Confirmed on the boards (7554b56, Dec 26):** `L 10` / `R 10` forward,
+  `F 10` both forward, `B 10` both backward, `S` stops mid-run. Directions
+  change reliably when each wheel stops between commands.
+- **Pick up tomorrow (Dec 27), in this order:**
+  1. **Brakes:** measure BRAKE to GND at rest (~3.2 V expected), then jumper
+     the board's BRAKE terminal to its 5V terminal for a moment. If the wheel
+     stiffens, BRAKE wants 5 V like DIR: put it through the same trick (S8050,
+     base via 4.7k from GPIO6 / GPIO42, collector to BRAKE, emitter to GND, and
+     a pull-up from BRAKE to the board's 5V if the board has none), then invert
+     the brake pin in the firmware the same way.
+  2. Startup twitch: battery on, plug the S3's USB / tap RESET a few times;
+     neither wheel may move.
+  3. **Speed feedback** (next item), then speed control in mph.
 - **Next:** speed
   feedback from **one hall wire per motor** through a divider (three 4.7k in
   line + 22k to GND) into GPIO7 / GPIO41, a ~1 nF cap to GND and a firmware

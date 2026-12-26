@@ -50,6 +50,22 @@ what's next). Details belong in the docs it links to; keep this short.
   2. Startup twitch: battery on, plug the S3's USB / tap RESET a few times;
      neither wheel may move.
   3. **Speed feedback** (next item), then speed control in mph.
+- **Then a PCB for the motor controller (decided Dec 26)**, once the brake
+  and hall-feedback circuits are proven on the breadboard:
+  - two-layer, **surface-mount** parts fitted by the board maker (JLCPCB /
+    PCBWay); through-hole only for headers and screw terminals; no size limit
+  - the **ESP32-S3 DevKitC-1 plugs into female headers** (still swappable,
+    flashed over USB)
+  - **powered from the 40 V battery**: fuse, reverse-polarity protection, and
+    an **on-board 5 V buck regulator rated 60 V+ in** (instead of a module) to
+    the S3's 5V pin; a diode or a printed warning so the PC's USB and the board
+    don't feed each other
+  - per controller: 0-5V speed filter (4.7k + 10 uF), DIR via an NPN, BRAKE via
+    an NPN if the test says so, startup resistors; per motor a hall-feedback
+    input (divider + ~1 nF); screw terminals for battery, controllers and hall
+    taps
+  - deliverables: schematic first for review, then the layout and the
+    maker's manufacturing files
 - **Next:** speed
   feedback from **one hall wire per motor** through a divider (three 4.7k in
   line + 22k to GND) into GPIO7 / GPIO41, a ~1 nF cap to GND and a firmware

@@ -41,7 +41,7 @@ struct Motor {
 // ESP32-S3 DevKitC-1: the left motor on the left header (4, 5, 6), the right motor on
 // the right one (1, 2, 42), as the boards sit on either side of it. None is a
 // boot-strapping, flash or PSRAM pin. They float while the chip resets, so a
-// 10k pull-down on each speed line and a 10k pull-up (to 3V3) on each brake line keep
+// 10k pull-down on each speed line and on each brake transistor's S3 pin keep
 // the wheels still and braked until the firmware takes over.
 Motor motors[2] = {
   // rev true on both: with the DIR transistors, forward is DIR pulled to 0 V on each
@@ -67,9 +67,18 @@ static const uint32_t PWM_HZ = 10000;  // inside the board's 1-20 kHz
 // collector to DIR, emitter to GND): S3 high pulls DIR low, S3 low lets the board's
 // own pull-up take it to 5 V. That inverts the pin.
 static const bool DIR_VIA_TRANSISTOR = true;
+// BRAKE only grips at 5 V, so it gets the same transistor, plus a pull-up to the board's
+// 5V (it has none of its own). S3 low, or dead, = braked. Never flash this without the
+// transistors fitted, or the reverse: the brakes would release at rest and grip on the move.
+static const bool BRAKE_VIA_TRANSISTOR = true;
 #else
 static const bool DIR_VIA_TRANSISTOR = false;
+static const bool BRAKE_VIA_TRANSISTOR = false;
 #endif
+
+void brakeOut(const Motor &m, bool on) {
+  digitalWrite(m.brake, on != BRAKE_VIA_TRANSISTOR ? HIGH : LOW);
+}
 
 #if defined(ESP32)
 // Each board's S output pulses as its wheel turns (0-5 V, so through a divider: 10k in
@@ -109,7 +118,7 @@ bool running = false;
 void apply(Motor &m) {
   bool fwd = m.now >= 0;
   digitalWrite(m.dir, (fwd != m.rev) != DIR_VIA_TRANSISTOR ? HIGH : LOW);
-  digitalWrite(m.brake, m.now == 0 && m.target == 0 ? HIGH : LOW);
+  brakeOut(m, m.now == 0 && m.target == 0);
   speedOut(m, abs(m.now));
 }
 
@@ -192,7 +201,7 @@ void command(String line) {
 void setup() {
   for (Motor &m : motors) {
     pinMode(m.brake, OUTPUT);
-    digitalWrite(m.brake, HIGH);  // braked from the first moment
+    brakeOut(m, true);  // braked from the first moment
     pinMode(m.dir, OUTPUT);
   }
 #if defined(ESP32)

@@ -41,12 +41,18 @@ what's next). Details belong in the docs it links to; keep this short.
   `F 10` both forward, `B 10` both backward, `S` stops mid-run. Directions
   change reliably when each wheel stops between commands.
 - **Pick up tomorrow (Dec 27), in this order:**
-  1. **Brakes:** measure BRAKE to GND at rest (~3.2 V expected), then jumper
-     the board's BRAKE terminal to its 5V terminal for a moment. If the wheel
-     stiffens, BRAKE wants 5 V like DIR: put it through the same trick (S8050,
-     base via 4.7k from GPIO6 / GPIO42, collector to BRAKE, emitter to GND, and
-     a pull-up from BRAKE to the board's 5V if the board has none), then invert
-     the brake pin in the firmware the same way.
+  1. **Brakes: BRAKE needs 5 V** (Dec 27: right wheel much stiffer with BRAKE
+     jumpered to the board's 5V; the S3 gives it ~3 V). Left open it sits at
+     0 V, so it needs an NPN **and** a pull-up to the board's 5V: circuit in
+     [motor/README.md](motor/README.md). The 10k on GPIO6 / 42 moves from 3V3
+     to GND. Firmware inverts the pin (`BRAKE_VIA_TRANSISTOR`): transistors wired
+     and firmware flashed Dec 27. **Left
+     brake works: grips at rest (BRAKE 4.47 V, 1k pull-up), releases when
+     driven** (wheels off the ground). **Right: 1.12 V, because its transistor is an S8550 (PNP)**, not
+     an S8050: same look, wrong type. S8050s and 10 uF caps (speed lines
+     have 1 uF now) ordered Dec 27; leave the S8550 out meanwhile. No `R` or `F` commands until right BRAKE reads ~4.4 V at rest.
+     Never change one without the other: the brakes would release at rest and
+     grip while driving.
   2. Startup twitch: battery on, plug the S3's USB / tap RESET a few times;
      neither wheel may move.
   3. **Speed feedback** (next item), then speed control in mph.
@@ -61,7 +67,7 @@ what's next). Details belong in the docs it links to; keep this short.
     the S3's 5V pin; a diode or a printed warning so the PC's USB and the board
     don't feed each other
   - per controller: 0-5V speed filter (4.7k + 10 uF), DIR via an NPN, BRAKE via
-    an NPN if the test says so, startup resistors; per motor a hall-feedback
+    an NPN + pull-up to the controller's 5V, startup resistors to GND; per motor a hall-feedback
     input (divider + ~1 nF); screw terminals for battery, controllers and hall
     taps
   - deliverables: schematic first for review, then the layout and the

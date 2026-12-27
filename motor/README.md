@@ -49,10 +49,10 @@ The board's input loads it: `0-5V` reads about **0.6 V at 30%** (0.4 V at 20,
 |---|---|---|
 | GPIO4 | **0-5V**, through 4.7k + 10 uF | |
 | GPIO5 | DIR, through an NPN transistor (below) | |
-| GPIO6 | BRAKE | |
+| GPIO6 | BRAKE, through an NPN transistor + pull-up (below) | |
 | GPIO1 | | **0-5V**, through 4.7k + 10 uF |
 | GPIO2 | | DIR, through an NPN transistor |
-| GPIO42 | | BRAKE |
+| GPIO42 | | BRAKE, through an NPN transistor + pull-up |
 | GND | GND | GND |
 
 **DIR needs a transistor on these boards.** DIR is pulled up to 5 V on the board
@@ -68,8 +68,25 @@ GND ---------------- E         (board GND and S3 GND)
 ```
 
 S3 high pulls DIR to 0 V; S3 low lets the board take it to 5 V. The firmware
-inverts the pin for it (`DIR_VIA_TRANSISTOR`). BRAKE may want more than 3.3 V
-too (the brakes don't grip at rest): not yet checked.
+inverts the pin for it (`DIR_VIA_TRANSISTOR`).
+
+**BRAKE needs one too, plus a pull-up.** At the S3's ~3 V the brakes don't grip;
+at 5 V they do (measured Dec 27, right board). Unlike DIR, BRAKE sits at 0 V when
+left open, so it needs a resistor up to the board's own 5V terminal:
+
+```
+S3 GPIO6 --[4.7k]-- B          (right: GPIO42)
+board BRAKE --+----- C
+              +--[1k]---- board 5V      (or five 4.7k side by side)
+GND ---------------- E         (board GND and S3 GND)
+```
+
+BRAKE should read about 4.4 V or more at rest. A single 4.7k pull-up is too weak:
+it gave 3.1 V (Dec 27, left board; the board seems to load BRAKE with roughly
+8k). With 1k it reads 4.47 V, and the left brake grips and releases (Dec 27). The collector goes to
+**BRAKE, never straight to 5V**: that shorts the board's 5V when driving. S3 low, unpowered or resetting = braked (`BRAKE_VIA_TRANSISTOR`).
+**Wiring and firmware must match on both boards:** with only one of the two
+changed, the brakes release at rest and grip while driving.
 
 GPIO7 and GPIO41 count speed pulses, but **nothing is wired to them yet**
 (they pick up noise: ignore their counts). The board's **S** output is a
@@ -84,13 +101,14 @@ On the S3 the left board's pins are on the left header (4, 5, 6) and the right
 board's on the right one (1, 2, 42), seen from above with the USB sockets toward
 you. They float
 while the chip starts, so fit a **10k (or 4.7k) from GPIO4 and GPIO1 to GND**,
-at the S3 side of the 4.7k, and from **GPIO6 and GPIO42 to 3V3**: the wheels stay still and braked until the
+at the S3 side of the 4.7k, and the same from **GPIO6 and GPIO42 to GND** (they went
+to 3V3 before the brake transistors): the wheels stay still and braked until the
 firmware runs. The S3 runs from the 5 V supply on its **5V** pin; don't plug
 its USB into a PC at the same time (the two supplies would feed each other):
 unplug the 5 V to flash it.
 
 The screw terminals on the control side are, top to bottom: 5V (an output:
-leave it), 0-5V (speed, through the 4.7k + 10 uF), GND, DIR, BRAKE (on at 2.5-5 V), STOP (active low;
+only the BRAKE pull-up uses it), 0-5V (speed, through the 4.7k + 10 uF), GND, DIR, BRAKE (on at 5 V; 3 V isn't enough), STOP (active low;
 leave it unconnected).
 
 - **GND to each board's signal ground is required**, or nothing works.

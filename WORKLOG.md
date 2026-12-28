@@ -55,6 +55,8 @@ what's next). Details belong in the docs it links to; keep this short.
      grip while driving.
   2. Startup twitch: battery on, plug the S3's USB / tap RESET a few times;
      neither wheel may move.
+     **Left passed Dec 27** (RESET, and S3 USB unplugged / replugged with the
+     battery on). Right: repeat once its S8050 is in.
   3. **Speed feedback** (next item), then speed control in mph.
 - **Then a PCB for the motor controller (decided Dec 26)**, once the brake
   and hall-feedback circuits are proven on the breadboard:
@@ -72,11 +74,19 @@ what's next). Details belong in the docs it links to; keep this short.
     taps
   - deliverables: schematic first for review, then the layout and the
     maker's manufacturing files
-- **Next:** speed
-  feedback from **one hall wire per motor** through a divider (three 4.7k in
-  line + 22k to GND) into GPIO7 / GPIO41, a ~1 nF cap to GND and a firmware
-  minimum gap between pulses; measure pulses per wheel turn (10 turns by
-  hand); then speed control in mph and the dead-zone mapping.
+- **Next: speed feedback** from one hall wire per motor (divider in
+  [motor/README.md](motor/README.md)). Left divider wired, switches 0 / 3 V
+  (Dec 28), noise filter flashed. **15 pulses per wheel turn** (150 over 10
+  turns by hand), and the count holds with the motor running (`L 10`: 16 pulses,
+  ~1.1 turns seen). That's 1.35 in per pulse on today's wheels (20.25 in
+  around), ~2.09 in on 10 in ones. `L 10` turned 2.6 times on the old boards, so
+  old speed figures don't carry over. Left, unloaded:
+  about 8 / 16 / 24 pulses/s at `L 10` / `20` / `30` (read in steps of 4).
+  **Speed control in mph (`V`) works on the left wheel, unloaded (Dec 28):** asked
+  0.5 / 1 / 1.5 / -1, got 0.53 / 0.95 / 1.50 / 0.99 mph at 11 / 17 / 25 / 17%.
+  Backspace in the monitor used to reach the S3 as part of the command (a
+  corrected `V` ran as 0): fixed and flashed. Next: right
+  S8050 and divider, then tuning under load on the ground.
 
 ## Kwiver website, Dec 22 2026 (built, not on the server yet)
 

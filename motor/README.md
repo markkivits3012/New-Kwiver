@@ -70,6 +70,8 @@ GND ---------------- E         (board GND and S3 GND)
 S3 high pulls DIR to 0 V; S3 low lets the board take it to 5 V. The firmware
 inverts the pin for it (`DIR_VIA_TRANSISTOR`).
 
+**The whole wiring on one page: [wiring.svg](wiring.svg)** (open it in a browser).
+
 **BRAKE needs one too, plus a pull-up.** At the S3's ~3 V the brakes don't grip;
 at 5 V they do (measured Dec 27, right board). Unlike DIR, BRAKE sits at 0 V when
 left open, so it needs a resistor up to the board's own 5V terminal:
@@ -88,11 +90,20 @@ it gave 3.1 V (Dec 27, left board; the board seems to load BRAKE with roughly
 **Wiring and firmware must match on both boards:** with only one of the two
 changed, the brakes release at rest and grip while driving.
 
-GPIO7 and GPIO41 count speed pulses, but **nothing is wired to them yet**
-(they pick up noise: ignore their counts). The board's **S** output is a
-bottom-row hole too, so the plan is to read **one motor hall wire** instead,
-from the breadboard, through a divider (the hall lines are 0-5 V): three 4.7k
-in line and a 22k to GND gives ~3.1 V.
+GPIO7 (left) and GPIO41 (right) count speed pulses from **one motor hall wire**
+each: the thin yellow one, tapped on the breadboard and still connected to the
+controller. The hall lines are 0-5 V, so each goes through a divider:
+
+```
+yellow hall wire --[10k]--[4.7k]--+-- GPIO7 / GPIO41      (or 15k, or three 4.7k)
+                                  +--[22k]---- GND
+                                  +--[100 nF]- GND        (1 to 100 nF; marked 102 to 104)
+```
+
+The junction must switch between about 0 and 3 V, never above 3.3 V: check before
+connecting the S3. Left wired and checked Dec 28; the right isn't wired yet, so
+ignore its count. The firmware counts a level only once it has held for 0.56 ms.
+**15 pulses per wheel turn** (left, measured Dec 28).
 
 (The NodeMCU build, `-e nodemcu`, still uses D1/D5/D7 and D2/D6/D0 for speed,
 direction and brake.)
@@ -141,17 +152,25 @@ more than one board plugged in. Then type, one per line:
 | `F 20` | both wheels forward at 20% (for 3 s, then slow to a stop) |
 | `B 20` | both backward |
 | `L 20`, `R -15` | one wheel (negative = backward) |
+| `V 1` | hold 1 mph on both wheels (S3 only; needs the hall wires) |
+| `V 1 0`, `V 0 -0.5` | left only, right only (negative = backward) |
 | `S` | stop and brake now |
-| `STATUS` | each wheel's target and current power, its pulse count and pulses per second |
+| `STATUS` | each wheel's target and current power, its pulse count, speed in mph and the speed asked for |
 | `Z` | zero the pulse counts (then turn a wheel 10 times by hand and type `STATUS`) |
 
 Start each wheel alone at 10% (`L 10`, then `R 10`). If one turns backward
 for "forward", flip its `rev` in `src/main.cpp`. Speed ramps up and down
 (0 to 30% in about 0.6 s), and a wheel only reverses after it has stopped.
 
+`V` goes from 0.3 to 1.5 mph while testing (`MAX_MPH`), and never past `MAX_PCT`
+power. It starts from the measured pulses per percent and trims from there. If a
+powered wheel gives no pulses for 2 s (blocked, or a loose hall wire), both wheels
+slow to a stop. **Other wheels:** change `WHEEL_IN`, the distance around in inches
+(20.25 now, about 31.4 for 10 in ones).
+
 ## Not done yet
 
-- Speed feedback from the boards' hall pulse output (odometry).
+- Distance travelled from the hall pulses (odometry).
 - The Pi sending commands over USB, and the remote's STOP stopping the wheels.
 - Power from the battery on the cart (needs a buck converter rated for 60 V in;
   the plan is in [`../WIRING.md`](../WIRING.md), "Power").

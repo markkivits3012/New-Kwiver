@@ -12,6 +12,8 @@
 // Serial commands (115200, one per line):
 //   F 20     both wheels forward at 20%      B 20    both backward
 //   L 20     left wheel only (-20 = back)    R 20    right wheel only
+//   V 1.5    both wheels at 1.5 mph (- = back)  V 1 0  left 1 mph, right stopped
+//            (holds the speed from the hall pulses; the others set plain power)
 //   S        stop and brake now              STATUS  what each wheel is doing
 //   Z        zero the pulse counts
 #include <Arduino.h>
@@ -35,6 +37,10 @@ struct Motor {
   // defaults; left out of the initializers below, these start at 0 anyway
   int target, now;          // percent, + forward
   uint32_t stillSince;      // when `now` reached 0
+  float want;               // V: pulses per second to hold, + forward; 0 = plain power
+  float trim;               // V: percent added to the first guess to get there
+  uint32_t wantSince;       // V: when it was asked to move this way
+  uint32_t rampedAt;        // V: when the power last got within 1% of `target`
 };
 
 #if defined(ESP32)
@@ -81,25 +87,62 @@ void brakeOut(const Motor &m, bool on) {
 }
 
 #if defined(ESP32)
-// Each board's S output pulses as its wheel turns (0-5 V, so through a divider: 10k in
-// line, 20k to GND). Only measured for now; speed control comes next.
+// One hall wire per motor pulses as its wheel turns (0-5 V, so through a divider, see
+// README.md). Only measured for now; speed control comes next.
 static const uint8_t PULSE_PIN[2] = {7, 41};  // left, right
-static const uint32_t RATE_MS = 250;
-volatile uint32_t pulses[2];
+// Fitting other wheels: change WHEEL_IN only (10 in ones: about 31.4).
+static const float WHEEL_IN = 20.25;       // distance around, inches (measured)
+static const float PULSES_PER_TURN = 15;   // measured Dec 28
+static const float PPS_PER_MPH = 17.6f * PULSES_PER_TURN / WHEEL_IN;  // 1 mph = 17.6 in/s
+static const uint32_t RATE_US = 100000;    // measure over at least this long
+static const uint32_t STILL_US = 1000000;  // no pulse for this long = stopped
+volatile uint32_t pulses[2], pulseUs[2];   // count, and when the last one came
 uint32_t zeroAt[2];  // Z: counts shown from here
-float rate[2];  // pulses per second over the last RATE_MS
-void IRAM_ATTR onLeft() { pulses[0] = pulses[0] + 1; }
-void IRAM_ATTR onRight() { pulses[1] = pulses[1] + 1; }
+float rate[2];       // pulses per second; no sign, one hall wire can't tell direction
 
-void updateRate() {
-  static uint32_t last = 0, seen[2];
-  uint32_t ms = millis() - last;
-  if (ms < RATE_MS) return;
-  last += ms;
+// Sampled, not edge interrupts: the motor PWM's noise on a slow edge would count several
+// times. A new level counts once it has held for HOLD samples (0.56 ms; a real pulse
+// lasts far longer). SAMPLE_US isn't a multiple of the PWM's 100 us, or the samples
+// would keep landing on the same point of the noise.
+static const uint32_t SAMPLE_US = 70;
+static const uint8_t HOLD = 8;
+volatile bool level[2];
+void IRAM_ATTR samplePulses() {
+  static uint8_t held[2];
   for (int i = 0; i < 2; i++) {
-    uint32_t n = pulses[i];
-    rate[i] = (n - seen[i]) * 1000.0f / ms;  // unsigned: right across a wrap
-    seen[i] = n;
+    bool v = digitalRead(PULSE_PIN[i]);
+    if (v == level[i]) held[i] = 0;
+    else if (++held[i] >= HOLD) {
+      held[i] = 0;
+      level[i] = v;
+      if (v) {
+        pulses[i] = pulses[i] + 1;
+        pulseUs[i] = micros();
+      }
+    }
+  }
+}
+
+// Timed from pulse to pulse: counting over a fixed time is too coarse at walking speed.
+void updateRate() {
+  static uint32_t seen[2], seenUs[2];
+  for (int i = 0; i < 2; i++) {
+    noInterrupts();
+    uint32_t n = pulses[i], us = pulseUs[i];
+    interrupts();
+    uint32_t quiet = micros() - us, span = us - seenUs[i];
+    if (quiet > STILL_US) rate[i] = 0;
+    if (quiet > STILL_US || span > STILL_US) {  // stopped, or the first pulse after a stop
+      seen[i] = n;
+      seenUs[i] = us;
+      continue;
+    }
+    if (n != seen[i] && span >= RATE_US) {
+      rate[i] = (n - seen[i]) * 1e6f / span;
+      seen[i] = n;
+      seenUs[i] = us;
+    }
+    if (quiet) rate[i] = min(rate[i], 1e6f / quiet);  // slowing: the next pulse is overdue
   }
 }
 #endif
@@ -125,6 +168,7 @@ void apply(Motor &m) {
 void stopNow(const char *why) {
   for (Motor &m : motors) {
     m.target = m.now = 0;
+    m.want = 0;
     m.stillSince = millis();
     apply(m);
   }
@@ -134,12 +178,13 @@ void stopNow(const char *why) {
 
 // Time's up: ramp down, then brake. Braking hard from speed throws current back at the
 // battery, which can trip its protection; S still stops at once.
-void easeOff() {
+void easeOff(const char *why) {
   for (Motor &m : motors) {
     m.target = 0;
+    m.want = 0;
     apply(m);
   }
-  Serial.println("time up, slowing to a stop (repeat the command to keep going)");
+  Serial.printf("slowing to a stop: %s\n", why);
   running = false;
 }
 
@@ -159,6 +204,7 @@ void drive(int left, int right) {
   right = constrain(right, -MAX_PCT, MAX_PCT);
   motors[0].target = left;
   motors[1].target = right;
+  for (Motor &m : motors) m.want = 0;
   for (Motor &m : motors) apply(m);  // releases the brake on a wheel that's going to move
   runUntil = millis() + RUN_MS;
   running = left || right;
@@ -166,13 +212,73 @@ void drive(int left, int right) {
                 (unsigned long)(RUN_MS / 1000), MAX_PCT);
 }
 
+#if defined(ESP32)
+// V: hold a speed. The first guess comes from the measured pulses per percent, then the
+// trim closes what's left. It only sets `target`: the ramp, the reversing pause, the brake
+// and MAX_PCT all still apply.
+static const float MAX_MPH = 1.5;          // raise with MAX_PCT once the cart is trusted
+static const float MIN_MPH = 0.3;          // slower than this is a stop: too few pulses
+static const float PPS_PER_PCT = 0.8;      // left wheel, unloaded, Dec 28
+static const float TRIM_GAIN = 1.0;        // percent per second, per pulse/s of error
+static const float TRIM_STEP = 3;          // percent per second at most: with a hall wire off, it creeps up, no surge
+static const float TRIM_MAX = 15;
+static const uint32_t RAMPED_MS = 500;     // after a ramp, let the wheel catch up before trimming
+static const uint32_t HOLD_MS = 100;
+static const uint32_t NO_PULSE_MS = 2000;  // powered but no pulses: blocked, or a loose wire
+
+void holdSpeed() {
+  for (int i = 0; i < 2; i++) {
+    Motor &m = motors[i];
+    if (m.want == 0) continue;
+    if (min((uint32_t)(micros() - pulseUs[i]) / 1000, (uint32_t)(millis() - m.wantSince)) > NO_PULSE_MS) {
+      Serial.printf("ERR no pulses from the %s wheel\n", m.name);
+      easeOff("speed unknown");
+      return;
+    }
+    int dir = m.want > 0 ? 1 : -1;
+    float err = fabsf(m.want) - rate[i], base = fabsf(m.want) / PPS_PER_PCT;
+    bool full = base + m.trim >= MAX_PCT && err > 0, least = base + m.trim <= 1 && err < 0;
+    if (m.now * dir <= 0 || abs(m.now - m.target) > 1) m.rampedAt = millis();
+    if (millis() - m.rampedAt >= RAMPED_MS && !full && !least) {
+      float step = constrain(TRIM_GAIN * err, -TRIM_STEP, TRIM_STEP) * HOLD_MS / 1000;
+      m.trim = constrain(m.trim + step, -TRIM_MAX, TRIM_MAX);
+    }
+    m.target = dir * constrain((int)lroundf(base + m.trim), 1, MAX_PCT);
+  }
+}
+
+void driveMph(float left, float right) {
+  float mph[2] = {left, right};
+  running = false;
+  for (int i = 0; i < 2; i++) {
+    Motor &m = motors[i];
+    mph[i] = fabsf(mph[i]) < MIN_MPH ? 0 : constrain(mph[i], -MAX_MPH, MAX_MPH);
+    float want = mph[i] * PPS_PER_MPH;
+    if (want == 0) m.target = 0;
+    else if (m.want * want <= 0) {  // starting or reversing; a repeat keeps its trim
+      m.trim = 0;
+      m.wantSince = millis();
+    }
+    m.want = want;
+    running = running || want != 0;
+  }
+  runUntil = millis() + RUN_MS;
+  holdSpeed();
+  for (Motor &m : motors) apply(m);
+  Serial.printf("OK left %.2f mph right %.2f mph for %lu s (max %.1f)\n", mph[0], mph[1],
+                (unsigned long)(RUN_MS / 1000), MAX_MPH);
+}
+#endif
+
 void status() {
   for (Motor &m : motors)
     Serial.printf("%s: target %d%% now %d%% %s\n", m.name, m.target, m.now,
                   m.now == 0 && m.target == 0 ? "braked" : "");
 #if defined(ESP32)
-  Serial.printf("pulses: left %lu (%.0f/s) right %lu (%.0f/s)\n", (unsigned long)(pulses[0] - zeroAt[0]), rate[0],
-                (unsigned long)(pulses[1] - zeroAt[1]), rate[1]);
+  for (int i = 0; i < 2; i++)
+    Serial.printf("%s: %lu pulses, %.1f/s = %.2f mph (asked %.2f)\n", motors[i].name,
+                  (unsigned long)(pulses[i] - zeroAt[i]), rate[i], rate[i] / PPS_PER_MPH,
+                  motors[i].want / PPS_PER_MPH);
 #endif
   if (running) Serial.printf("stops in %ld ms unless repeated\n", (long)(runUntil - millis()));
 }
@@ -189,13 +295,24 @@ void command(String line) {
   else if (line == "Z") {
     for (int i = 0; i < 2; i++) zeroAt[i] = pulses[i];
     Serial.println("pulse counts zeroed");
+  } else if (c == 'V') {
+    float l, r;
+    char junk;
+    const char *arg = line.c_str() + 1;
+    bool ok = sscanf(arg, "%f %f %c", &l, &r, &junk) == 2;
+    if (!ok && sscanf(arg, "%f %c", &l, &junk) == 1) {  // one speed: both wheels
+      r = l;
+      ok = true;
+    }
+    if (!ok || !isfinite(l) || !isfinite(r)) Serial.println("ERR V <mph> or V <left> <right>");
+    else driveMph(l, r);
   }
 #endif
   else if (c == 'F') drive(pct, pct);
   else if (c == 'B') drive(-pct, -pct);
   else if (c == 'L') drive(pct, motors[1].target);
   else if (c == 'R') drive(motors[0].target, pct);
-  else Serial.println("ERR commands: F <pct>, B <pct>, L <pct>, R <pct>, S, STATUS, Z");
+  else Serial.println("ERR commands: F <pct>, B <pct>, L <pct>, R <pct>, V <mph> [right mph], S, STATUS, Z");
 }
 
 void setup() {
@@ -210,10 +327,14 @@ void setup() {
     ledcAttachPin(motors[i].pwm, i);
     ledcWrite(i, 0);
   }
-  pinMode(PULSE_PIN[0], INPUT);
-  pinMode(PULSE_PIN[1], INPUT);
-  attachInterrupt(PULSE_PIN[0], onLeft, RISING);
-  attachInterrupt(PULSE_PIN[1], onRight, RISING);
+  for (int i = 0; i < 2; i++) {
+    pinMode(PULSE_PIN[i], INPUT);
+    level[i] = digitalRead(PULSE_PIN[i]);
+  }
+  hw_timer_t *t = timerBegin(0, 80, true);  // 80 MHz / 80 = 1 us ticks
+  timerAttachInterrupt(t, samplePulses, true);
+  timerAlarmWrite(t, SAMPLE_US, true);
+  timerAlarmEnable(t);
 #else
   for (Motor &m : motors) pinMode(m.pwm, OUTPUT);
   analogWriteRange(1000);
@@ -222,7 +343,7 @@ void setup() {
   stopNow("start");
   Serial.begin(115200);
   delay(200);
-  Serial.printf("\nmotor controller: F/B/L/R <pct>, S, STATUS. Max %d%%, each command lasts %lu s\n",
+  Serial.printf("\nmotor controller: F/B/L/R <pct>, V <mph>, S, STATUS. Max %d%%, each command lasts %lu s\n",
                 MAX_PCT, (unsigned long)(RUN_MS / 1000));
 }
 
@@ -234,13 +355,20 @@ void loop() {
     if (ch == '\n' || ch == '\r') {
       command(buf);
       buf = "";
+    } else if (ch == '\b' || ch == 0x7f) {  // typed corrections: run what the screen shows
+      if (buf.length()) buf.remove(buf.length() - 1);
     } else if (buf.length() < 40) {
       buf += ch;
     }
   }
-  if (running && (int32_t)(millis() - runUntil) >= 0) easeOff();
+  if (running && (int32_t)(millis() - runUntil) >= 0) easeOff("time up (repeat the command to keep going)");
 #if defined(ESP32)
   updateRate();
+  static uint32_t lastHold = 0;
+  if (millis() - lastHold >= HOLD_MS) {
+    lastHold = millis();
+    holdSpeed();
+  }
 #endif
   if (millis() - lastStep >= STEP_MS) {
     lastStep = millis();

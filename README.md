@@ -63,9 +63,10 @@ sun). It's remembered. The 3D view and 3D flyovers still use the photo.
   Tap the marker again to clear it.
 - **Pinch the map:** two fingers apart zoom in (about as close as the photo stays
   clear), together zoom out (to see the holes around). Once zoomed, drag with one
-  finger to move. **Whole hole** goes back, and so does changing holes or playing a
-  flyover. Not in the 3D view. On a new Pi, run `bash pi/multitouch.sh` once first
-  (see [BUILDING.md](BUILDING.md)).
+  finger to move. The **recenter** button (four arrows around a blue ring) shows the
+  whole hole again; so does changing holes, playing a flyover, or leaving the screen
+  untouched for 10 seconds. Not in the 3D view. On a new Pi, run
+  `bash pi/multitouch.sh` once first (see [BUILDING.md](BUILDING.md)).
 - **Aim targets** (white rings) show yards from the cart.
 - **Arrows:** change hole by hand. When the cart reaches the next hole's tee
   (within 25 m of a tee box), a banner asks **Switch to hole N?**. **Not now**

@@ -87,7 +87,8 @@ svg { display: block; }
 .mapbtn svg { width: 18px; height: 18px; }
 .mapbtn[hidden] { display: none; }
 #view3d { top: 74px; }
-#wholehole { top: 138px; }
+#wholehole { top: 138px; width: 60px; height: 60px; padding: 0; justify-content: center; }
+#wholehole svg { width: 42px; height: 42px; }
 
 /* ---- trolley dock (above the flyover video so STOP is always reachable) ------ */
 #trolleybar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5; padding: 8px;

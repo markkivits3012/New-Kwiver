@@ -7,13 +7,15 @@ what's next). Details belong in the docs it links to; keep this short.
 ## Pinch to zoom, Dec 29 2026
 
 - Map: pinch zooms (0.5x the whole hole to 6 px/m), one finger drags once zoomed,
-  **Whole hole** resets; so do a hole change, a flyover and 3D. A tap still measures.
+  the recenter button resets; so do 10 s untouched (`RECENTER_MS`), a hole change,
+  a flyover and 3D. A tap still measures.
 - The screen tracks 10 fingers, but Raspberry Pi OS makes labwc turn its touches
   into mouse clicks. `pi/multitouch.sh` overrides that in the desktop user's
   `rc.xml`; no sudo, works at once, `--undo`.
 - Tested with simulated fingers at 800x480, and the script on a copy of the Pi's
-  settings. **Not yet on the Pi**: update it, run the script, then try every
-  screen, not just the map: all buttons now get touches instead of mouse clicks.
+  settings. The first version (63f374f) and the touch setting are on the Pi; the
+  recenter icon and 10 s return are simulator only so far. Try every screen there,
+  not just the map: all buttons now get touches instead of mouse clicks.
 
 ## Map style: satellite or drawn, Dec 29 2026
 

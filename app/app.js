@@ -22,6 +22,7 @@
 
   const ZOOM_OUT = 0.5;            // pinch: at most this much wider than the whole hole...
   const ZOOM_IN = 6;               // ...and this close, in px per meter (the photo has about 3)
+  const RECENTER_MS = 10000;       // a zoomed map goes back to the whole hole after this long untouched
   const DRAG_PX = 14;              // one finger moving this far drags a zoomed map, less is a tap
 
   // ---- projection: lat/lon -> local meters (east, north) around the course --
@@ -186,7 +187,16 @@
     view = makeView(cam);
   }
 
-  function setZoomed(on) { zoomed = on; $("wholehole").hidden = !on; }
+  let recenter = 0;
+  function setZoomed(on) { zoomed = on; $("wholehole").hidden = !on; idleRecenter(); }
+  function idleRecenter() {
+    clearTimeout(recenter);
+    if (zoomed) recenter = setTimeout(() => {
+      if (fingers.size) return idleRecenter(); // a finger resting on the map is still using it
+      wholeHole();
+      render();
+    }, RECENTER_MS);
+  }
   function wholeHole() {
     setZoomed(false);
     if (gesture) gesture = { kind: "done" }; // fingers still down don't carry over
@@ -956,6 +966,8 @@
     tap = tap && dist(view.toScreen(tap), at) < 30 ? null : view.toWorld(at.x, at.y);
     render();
   }
+  // touching anything on the screen counts as activity
+  for (const t of ["pointerdown", "pointerup"]) document.addEventListener(t, () => { if (zoomed) idleRecenter(); }, true);
   canvas.addEventListener("pointerup", e => lift(e, false));
   canvas.addEventListener("pointercancel", e => lift(e, true));
 

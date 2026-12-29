@@ -39,8 +39,8 @@ Course, player and scorecard API (saved under --log-dir; see store.py):
     GET  /api/courses            installed courses, which one is showing, hidden ones
     POST /api/courses/hidden     {"courses": [id, ...]}: take those off the course list
     POST /api/course             {"id"}: show that course (saves it, restarts the server)
-    GET  /api/player             {"hcp", "tees": {course: tee}}
-    POST /api/player             change either
+    GET  /api/player             {"hcp", "tees": {course: tee}, "map": "photo" or "drawn"}
+    POST /api/player             change any of them
     GET  /api/round              the round in progress, or {}
     POST /api/round              {"course", "name", "tee", "hcp", "scores": [...], "par": [...]}
     POST /api/round/finish       {"save": true} keeps it in rounds.jsonl

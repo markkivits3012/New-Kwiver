@@ -52,7 +52,8 @@
 
   // Aerial photo tiles (app/aerial/, from tools/fetch_aerial.py). Each tile is
   // linear in lat/lon, like proj(), so it maps on with one affine transform.
-  // Until they load (or if they're missing) the map uses the drawn shapes.
+  // Until they load (or if they're missing, or the golfer picks "Drawn" in
+  // Settings) the map uses the drawn shapes.
   const aerial = (window.AERIAL ? window.AERIAL.tiles : []).map(t => {
     const tile = { img: new Image(), ready: false, w: t.w, h: t.h,
                    x0: (t.west - lon0) * KX, y0: (t.north - lat0) * KY,
@@ -62,6 +63,8 @@
     return tile;
   });
   const aerialReady = () => aerial.length > 0 && aerial.every(t => t.ready);
+
+  let mapStyle = null;   // "photo" or "drawn"; null until menus.js has the saved choice
 
   const holes = C.holes.map(h => {
     const line = h.line.map(proj);
@@ -510,7 +513,7 @@
     const h = holes[idx];
     ctx.fillStyle = "#13221a"; // beyond the photo / out of bounds
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    if (aerialReady()) {
+    if (mapStyle === "photo" && aerialReady()) {
       drawAerial();
       if (h.green) { path(h.green, true); ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.5; ctx.stroke(); }
     } else {
@@ -942,6 +945,8 @@
     mapTeeSets,
     stopTrolley: () => stopTrolley(),
     setTees(t) { teeSet = t; render(); },
+    hasPhoto: aerial.length > 0,
+    setMapStyle(s) { mapStyle = s; if (!flight && !videoOn) draw(); }, // a running flyover picks it up itself
   };
 
   canvas.width = map3d.width = ui3d.width = canvas.clientWidth || 550;

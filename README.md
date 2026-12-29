@@ -48,7 +48,10 @@ course at 4× speed. Needs Python 3.8+ only, with no packages to install.
 The map is a real aerial photo of the course (USDA NAIP, about 0.35 m per
 pixel, about 5 MB, stored offline in `app/aerial/`). Each hole is turned
 tee-up with the yardage overlays drawn on top. Without the photo files the
-app falls back to drawn shapes.
+app falls back to drawn shapes. **Settings → Map** picks between the two:
+**Satellite** (the photo) or **Drawn** (fairways, greens, bunkers and water as
+plain shapes from OpenStreetMap, without trees; can be easier to read in bright
+sun). It's remembered. The 3D view and 3D flyovers still use the photo.
 
 - **Right panel:** hole number, par and yardage, plus yards to the back, center
   and front of the green from the cart. With no GPS fix it measures from the tee.
@@ -94,7 +97,8 @@ app falls back to drawn shapes.
   confirm; it can't be undone). They're kept in `/var/lib/golf-map/rounds.jsonl` on the Pi.
 - **Settings:** GPS details (fix, satellites, accuracy, position), the handheld
   remote (link, last seen, its GPS fix, distance from the cart, battery; see
-  [remote/README.md](remote/README.md)) and the trolley link. **Touch calibration** is here too.
+  [remote/README.md](remote/README.md)), the trolley link, and the map style
+  (Satellite or Drawn). **Touch calibration** is here too.
   **My Bag:** tap each club you carry and enter its carry yards (**Not in bag**
   removes it). **+ Custom** adds a club of your own (up to 10, such as "52°" or
   "Chipper"): type its name on the on-screen keyboard, then its yards. Saved in

@@ -4,6 +4,13 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Map style: satellite or drawn, Dec 29 2026
+
+- **Settings → Map**: Satellite (photo) or Drawn (the shapes shown before the photo
+  loads), saved in `player.json` (`"map"`). 3D view and 3D flyovers keep the photo.
+- Tested in the simulator only. Not on the Pi yet: needs an update package.
+- To judge outside in the sun; if it's too dark, brighten `STYLE` in `app/app.js`.
+
 ## Kwiver logo at startup, Dec 29 2026 (done; in use on the Pi)
 
 - `pi/boot-splash.sh`: rainbow and Plymouth off, our logo painted by

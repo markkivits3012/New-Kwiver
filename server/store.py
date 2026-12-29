@@ -2,7 +2,7 @@
 (--log-dir: /var/lib/golf-map on the Pi, the only place the service may write).
 
     course.txt     the course picked on the screen (pi/set-course.sh deletes it)
-    player.json    handicap index, and the tee picked for each course
+    player.json    handicap index, the tee picked for each course, and the map style
     round.json     the round in progress
     rounds.jsonl   finished rounds, one per line
     bag.json       the clubs the golfer carries and how far each goes
@@ -73,7 +73,8 @@ class Store:
         return p if isinstance(p, dict) else {"hcp": None, "tees": {}}
 
     def save_player(self, body):
-        """Merge {"hcp": 12.4 or null, "tees": {course: tee name}} into player.json."""
+        """Merge {"hcp": 12.4 or null, "tees": {course: tee name}, "map": "photo" or "drawn"}
+        into player.json."""
         with self._lock:
             p = self.player()
             if "hcp" in body:
@@ -86,6 +87,10 @@ class Store:
                 if not (isinstance(t, dict) and all(ID.fullmatch(str(k)) and _name(v) for k, v in t.items())):
                     return False, "Bad tee choice."
                 p["tees"] = {**p.get("tees", {}), **t}
+            if "map" in body:
+                if body["map"] not in ("photo", "drawn"):
+                    return False, "Bad map choice."
+                p["map"] = body["map"]
             self._write("player.json", p)
             return True, p
 

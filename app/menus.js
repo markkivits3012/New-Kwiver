@@ -126,6 +126,14 @@
     if (round) { round.tee = name; saveRound(); }
     draw();
   }
+  // the 2D map: aerial photo, or drawn shapes (easier to read in bright sun)
+  const mapStyle = () => (A.hasPhoto && player.map !== "drawn" ? "photo" : "drawn");
+  function chooseMap(s) {
+    const was = player.map;
+    const use = m => { player.map = m; A.setMapStyle(mapStyle()); draw(); };
+    use(s);
+    api("/api/player", { map: s }).then(p => { player = p; }, () => { use(was); toast("Couldn't save the map choice."); });
+  }
   const teeTotal = t => (t.yards ? t.yards.reduce((s, y) => s + y, 0) : null);
 
   // ---- round -----------------------------------------------------------------------
@@ -482,8 +490,11 @@
       ${T.lost ? "" : row("Doing", esc(T.msg)) + row("Battery", `${T.battery}%`)}</div>` : "";
     return `<div class="cols">
       <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${dot}"></i>GPS</div>
-        ${row("Status", state)}${row("Satellites", sats)}${row("Accuracy", acc)}${row("Last fix", age)}${row("Position", pos)}
-      </div></div>
+        ${row("Status", state)}${row("Satellites", sats)}${row("Accuracy", acc)}${row("Last fix", age)}${row("Position", pos)}</div>
+        <div class="card"><div class="cardhead">Map</div>
+          <div class="mrow">${[["photo", "Satellite"], ["drawn", "Drawn"]].map(([s, name]) =>
+            `<button class="tbtn${mapStyle() === s ? " on" : ""}" data-act="mapstyle" data-arg="${s}"${s === "photo" && !A.hasPhoto ? " disabled" : ""}>${name}</button>`).join("")}</div>
+        </div></div>
       <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${rdot}"></i>Remote control</div>
         ${remoteCard}</div>
         ${trolley}
@@ -817,6 +828,7 @@
       case "btnmenu": return show(open === "menu" ? null : "menu");
       case "btnscore": return show(open === "score" ? null : "score");
       case "btnsettings": return show(open === "settings" ? null : "settings");
+      case "mapstyle": return chooseMap(arg);
       case "btnbag": return show("bag");
       case "btnupdates": upd = null; pollUpdates(); pollWifi(); return show("updates");
       case "btnwifi": wifiPage = 0; pollWifi(); show("wifi"); return wifiSend({ cmd: "scan" });
@@ -959,6 +971,7 @@
   ]).then(([cs, p, r, b, sc]) => {
     if (cs) { courses = cs.courses; current = cs.current; hidden = cs.hidden || []; }
     if (p) player = { hcp: null, tees: {}, ...p };
+    A.setMapStyle(mapStyle());
     card = sc;
     teeSets = teeSetsFor(card);
     const saved = teeSets.findIndex(t => t.name === (player.tees || {})[current]);

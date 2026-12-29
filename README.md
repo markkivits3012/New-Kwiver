@@ -138,8 +138,15 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --trolley-speed
 ```
 
 - A bar along the bottom of the map: **STOP** (one touch), **Next tee**,
-  **Green side**, **Come to me**, and **To marker** after you tap the map.
-  Every "go" needs a second **Send** tap and is dropped after 6 s without one.
+  **Green side** and **Come to me**. Every "go" needs a second **Send** tap and
+  is dropped after 6 s without one.
+- **Hold the map for a second**, zoomed or not, to send the trolley to that spot:
+  a pin drops, and **Send cart** appears if the trolley may go there (else the
+  reason). Tap it and the handheld remote asks; **only GO on the remote starts
+  the trolley.** The request ends after 20 s, on STOP, on the X, or if the trolley
+  has moved, and it needs a linked remote. `--mock-remote` pretends to be one
+  (`--mock-answer go`, `cancel` or `none`). Without a trolley, holding does nothing
+  special.
 - The trolley (orange arrow) shows its planned route and goal on the map. The
   status line shows what it's doing, the ETA and the battery.
 - **The server checks every goal.** It refuses greens (+3 m), tee boxes

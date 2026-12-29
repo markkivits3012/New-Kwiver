@@ -64,6 +64,8 @@ uint32_t seq = 0, lastSend = 0, lastAck = 0;
 int stopLeft = 0;
 uint32_t nextStop = 0, stopPressed = 0;
 bool gotoDue = false, gotoGreen = false;
+int answerId = 0;  // the cart's "send it to the marker?" to answer; 0 = none
+bool answerGo = false;
 int scoreHole = 0, scoreStrokes = 0;  // a score to send; 0 = none
 uint32_t baudIdx = 0, baudSince = 0, lastPassed = 0;
 uint32_t pwrDown = 0;
@@ -154,6 +156,8 @@ void stopNow() {
 
 void sendGoto(bool green) { gotoDue = true, gotoGreen = green; }
 
+void sendAnswer(int id, bool go) { answerId = id, answerGo = go; }
+
 bool sendScore(int hole, int strokes) {
   if (!linked() || scoreHole) return false;  // the UI tries again on its next tick
   scoreHole = hole, scoreStrokes = strokes;
@@ -201,6 +205,13 @@ void sendCmd() {
   sendSigned(b);
 }
 
+void sendAnswerNow() {
+  char b[112];
+  snprintf(b, sizeof b, "{\"k\":\"cmd\",\"sid\":\"%s\",\"seq\":%lu,\"cmd\":\"answer\",\"id\":%d,\"go\":%s}",
+           sid, (unsigned long)++seq, answerId, answerGo ? "true" : "false");
+  sendSigned(b);
+}
+
 int intOr(JsonVariantConst v) { return v.is<int>() ? v.as<int>() : -1; }
 
 void onRecv(const uint8_t *from, const uint8_t *d, int n) {  // Wi-Fi task: just queue it
@@ -244,6 +255,7 @@ void readReplies() {
       pi.next = intOr(d["next"]);
       pi.cart = intOr(d["cart"]);
       pi.cg = intOr(d["cg"]);
+      if (!d["ask"].isUnbound()) pi.askId = intOr(d["ask"]["id"]), pi.askYd = intOr(d["ask"]["yd"]);
       for (int i = 0; i < 3; i++) pi.yd[i] = intOr(d["yd"][i]);
       JsonArrayConst par = d["card"]["par"], sc = d["card"]["sc"];
       pi.holes = min((int)par.size(), MAX_HOLES);
@@ -268,10 +280,14 @@ void network() {
     stopLeft--;
     nextStop = millis() + STOP_GAP_MS;
   }
-  if (!sid[0]) gotoDue = false, scoreHole = 0;  // nothing goes without a session
+  if (!sid[0]) gotoDue = false, scoreHole = 0, answerId = 0;  // nothing goes without a session
   if (scoreHole) {
     sendScoreNow();
     scoreHole = 0;
+  }
+  if (answerId) {
+    sendAnswerNow();
+    answerId = 0;
   }
   if (gotoDue) {
     sendCmd();

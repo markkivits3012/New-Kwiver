@@ -20,6 +20,7 @@ bool gpsData() { return true; }
 int batteryPct() { return 87; }
 void stopNow() {}
 void sendGoto(bool) {}
+void sendAnswer(int, bool) {}
 bool sendScore(int, int) { return true; }
 
 static const int W = 240, H = 280;
@@ -52,8 +53,9 @@ int main(int argc, char **argv) {
   lv_disp_drv_register(&dd);
 
   uiBegin();
-  for (int s = 0; s < 5; s++) {
-    uiShow((UiScreen)s);
+  for (int s = 0; s < 6; s++) {
+    if (s < 5) uiShow((UiScreen)s);
+    else pi.askId = 1, pi.askYd = 140, uiTick();  // a spot held on the cart's map
     for (int i = 0; i < 4; i++) {
       lv_tick_inc(50);
       lv_timer_handler();

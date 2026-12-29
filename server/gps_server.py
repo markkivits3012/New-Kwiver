@@ -27,6 +27,10 @@ Pi through the radio bridge on USB (bridge/, ESP-NOW), signed with the pairing k
 Trolley API (only when a trolley is configured; see trolley.py):
     GET  /api/trolley            status as Server-Sent Events
     POST /api/trolley/cmd        {"cmd": "stop"} or {"cmd": "goto", "target": ...}
+                                 a spot on the map: {"cmd": "check", "lat", "lon"} may it go
+                                 there ({"yd"}); {"cmd": "ask", "lat", "lon"} asks the remote,
+                                 whose GO alone starts it (status "ask" says how it went);
+                                 {"cmd": "unask"} takes that back
     POST /api/trolley/heartbeat  the screen is alive; the trolley stops without it
 Handheld remote (see remote.py):
     GET  /api/remote             link state, last seen, the remote's fix and battery
@@ -489,7 +493,20 @@ def start_remote(args):
             return False, "The cart screen isn't showing a hole."
         return gate.command({"cmd": "goto", "target": target, "hole": h["no"]}, by="remote")
 
+    def answer(aid, go):
+        gate = _trolley["gate"]
+        return gate.answer(aid, go) if gate else (False, "No trolley.")
+
+    def ask():
+        """The spot held on the screen's map, while it waits for the remote's GO."""
+        gate = _trolley["gate"]
+        a = gate.asking() if gate else None
+        return {"id": a["id"], "yd": a["yd"]} if a and a["state"] == "waiting" else None
+
     def info(fix):
+        return {**hole_info(fix), "ask": ask()}
+
+    def hole_info(fix):
         """Ack extras: the screen's hole, the next one, yardages from the remote."""
         h, holes = screen_hole(), _state["course"]["holes"]
         if not h:
@@ -512,9 +529,9 @@ def start_remote(args):
     _remote["link"] = remote.RemoteLink(os.path.join(args.log_dir, remote.KEY_FILE), args.remote_bridge,
                                         on_stop=stop, trolley_state=trolley_state, key=key,
                                         on_drive=drive, on_goto=goto, on_score=remote_score,
-                                        info=info)
+                                        info=info, on_answer=answer)
     if args.mock_remote:
-        remote.MockRemote(key, remote.PORT, _get_fix)
+        remote.MockRemote(key, remote.PORT, _get_fix, args.mock_answer)
 
 
 def main():
@@ -532,6 +549,8 @@ def main():
                     help="refuse Next tee / Green side unless an approved route covers it")
     ap.add_argument("--mock-remote", action="store_true",
                     help="add a pretend handheld remote talking to the listener on 127.0.0.1")
+    ap.add_argument("--mock-answer", choices=("go", "cancel", "none"), default="go",
+                    help="what the pretend remote presses when asked to send the cart to a marker")
     ap.add_argument("--remote-bridge", default=remote.BRIDGE_GLOB,
                     help=f"the radio bridge's serial device: paths or globs, space-separated, first match wins (default {remote.BRIDGE_GLOB})")
     ap.add_argument("--review", action="store_true",
@@ -579,7 +598,8 @@ def main():
         start = k.nearest_free(first.get("tee") or first["line"][0], 30)
         _trolley["gate"] = TrolleyGate(MockTrolley(k, start, args.trolley_speedup), k, course,
                                        os.path.abspath(args.log_dir), _get_fix,
-                                       library=lib, library_only=args.library_only)
+                                       library=lib, library_only=args.library_only,
+                                       remote_linked=lambda: _remote["link"].status()["state"] == "linked")
 
     start_remote(args)
     print(f"Serving {os.path.abspath(APP_DIR)} [{load_course()['name']}] on http://{args.bind}:{args.port}"

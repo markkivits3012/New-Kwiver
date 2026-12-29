@@ -155,7 +155,7 @@ heard within seconds, so the firmware runs it at 15 dBm (`txp=60`).
 
 ## Using it
 
-![The remote's screens: Home, Score, GPS, Next tee (here offering the green), Follow](screens.png)
+![The remote's screens: Home, Score, GPS, Next tee (here offering the green), Follow, and the question when a spot is held on the cart's map](screens.png)
 
 (Drawn on a PC by the firmware's own screen code, pixel for pixel; the
 screen's rounded corners are approximate.)

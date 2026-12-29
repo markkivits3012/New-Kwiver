@@ -20,6 +20,7 @@
 #include "remote.h"
 
 static const uint32_t ASK_MS = 8000;      // unanswered "Send the cart?" goes back home
+static const uint32_t ASK_GUARD_MS = 700; // the cart's own question pops up: ignore a tap already on its way
 static const uint32_t REPLY_MS = 3000;    // no answer from the Pi this long: say so
 static const uint32_t RESULT_MS = 4000;   // how long the Pi's answer stays up
 static const uint32_t QUIET_MS = 600;     // a score goes out once the swiping stops this long
@@ -45,11 +46,13 @@ static lv_obj_t *status;                                       // on the top lay
 static lv_obj_t *scoreSub, *gpsSub, *nextSub;                  // home
 static lv_obj_t *sHole, *sPar, *sSum, *sNum, *sUp, *sDown, *sPrev, *sNext;  // score
 static lv_obj_t *gHole, *gCenter, *gFront, *gBack, *gInfo;     // gps
-static lv_obj_t *nAsk, *nAskHole, *nNo, *nGo, *nInstead, *nMsgBox, *nMsg;  // next tee / green
+static lv_obj_t *nAsk, *nAskTop, *nAskHole, *nNo, *nGo, *nInstead, *nMsgBox, *nMsg;  // next tee / green
 static lv_obj_t *nextIcon;
 static bool nGreen;                                             // what GO sends, fixed when asked
 enum Phase { ASK, NO_LINK, SENT, DONE };
 static Phase phase;
+static int nSpot = 0;                       // the request being asked about (pi.askId), 0 = tee or green
+static int spotDone = 0;                    // the last one answered: don't ask again
 static uint32_t phaseAt;
 
 // Scores entered here that the Pi's card doesn't show yet (0 = none)
@@ -266,7 +269,12 @@ static void onStop(lv_event_t *) { stopNow(); }
 static bool swiped() { return lv_indev_get_gesture_dir(lv_indev_get_act()) != LV_DIR_NONE; }
 
 static void onGo(lv_event_t *e) {
-  if (!swiped()) uiShow((UiScreen)(intptr_t)lv_event_get_user_data(e));
+  if (swiped()) return;
+  if (nSpot && cur == UI_NEXT && phase == ASK) {  // Back from the cart's question means no
+    spotDone = nSpot;
+    sendAnswer(nSpot, false);
+  }
+  uiShow((UiScreen)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void stopButton(lv_obj_t *b) { lv_obj_add_event_cb(b, onStop, LV_EVENT_PRESSED, NULL); }
@@ -561,8 +569,13 @@ static void buildGps(lv_obj_t *s) {
 // user data: 0 Cancel, 1 GO, 2 "next tee instead"
 static void onAnswer(lv_event_t *e) {
   intptr_t a = (intptr_t)lv_event_get_user_data(e);
+  if (nSpot) {
+    if (nowMs() - phaseAt < ASK_GUARD_MS) return;
+    spotDone = nSpot;
+    sendAnswer(nSpot, a == 1);
+  }
   if (!a) return uiShow(UI_HOME);
-  sendGoto(a == 1 && nGreen);
+  if (!nSpot) sendGoto(a == 1 && nGreen);
   phase = SENT, phaseAt = nowMs();
   lv_label_set_text(nMsg, "Sending...");
   lv_obj_set_style_text_color(nMsg, hex(WHITE), 0);
@@ -580,7 +593,8 @@ static lv_obj_t *panel(lv_obj_t *s) {
 
 static void buildNext(lv_obj_t *s) {
   nAsk = panel(s);  // the question and its buttons
-  lv_obj_align(label(nAsk, &lv_font_montserrat_16, MUTED, "Send the cart to"), LV_ALIGN_TOP_MID, 0, 26);
+  nAskTop = label(nAsk, &lv_font_montserrat_16, MUTED, "");
+  lv_obj_align(nAskTop, LV_ALIGN_TOP_MID, 0, 26);
   nAskHole = label(nAsk, &lv_font_montserrat_28, WHITE, "");
   lv_obj_align(nAskHole, LV_ALIGN_TOP_MID, 0, 50);
   nNo = textButton(nAsk, 12, 104, 104, 80, T_GREY, &lv_font_montserrat_20, "Cancel");
@@ -600,17 +614,19 @@ static void buildNext(lv_obj_t *s) {
 }
 
 static void nextSetup() {
-  bool ok = linked() && pi.next > 0;
+  bool ok = linked() && (nSpot || pi.next > 0);
   phase = ok ? ASK : NO_LINK;
   phaseAt = nowMs();
-  nGreen = greenFirst();
+  nGreen = !nSpot && greenFirst();
+  lv_label_set_text(nAskTop, nSpot ? "Send cart to the marker" : "Send the cart to");
   // asking about the green: shorter Cancel / GO, and the tee as a second choice
   int y = nGreen ? 92 : 104, h = nGreen ? 66 : 80;
   lv_obj_set_pos(nNo, 12, y), lv_obj_set_height(nNo, h);
   lv_obj_set_pos(nGo, 124, y), lv_obj_set_height(nGo, h);
   show(nInstead, nGreen);
   lv_label_set_text_fmt(lv_obj_get_child(nInstead, 0), "Hole %d tee instead", pi.next);
-  if (ok && nGreen) lv_label_set_text_fmt(nAskHole, "Hole %d green?", pi.hole);
+  if (ok && nSpot) lv_label_set_text_fmt(nAskHole, "%d yards?", pi.askYd);
+  else if (ok && nGreen) lv_label_set_text_fmt(nAskHole, "Hole %d green?", pi.hole);
   else if (ok) lv_label_set_text_fmt(nAskHole, "Hole %d tee?", pi.next);
   else lv_label_set_text(nMsg, linked() ? "The cart's screen isn't showing a hole." : "Not linked to the cart.");
   lv_obj_set_style_text_color(nMsg, hex(AMBER), 0);
@@ -665,6 +681,16 @@ static void yd(lv_obj_t *l, int v, bool ok) {
   else lv_label_set_text(l, "--");
 }
 
+// The golfer held a spot on the cart's map: ask here, whatever this screen shows
+// (but not over an answer on its way). Only GO here can send the cart.
+static void watchAsk() {
+  if (linked() && pi.askId > 0 && pi.askId != spotDone && pi.askId != nSpot
+      && !(cur == UI_NEXT && phase == SENT)) {
+    nSpot = pi.askId;
+    uiShow(UI_NEXT);
+  }
+}
+
 static void refresh() {
   refreshStatus();
   syncScores();
@@ -710,9 +736,18 @@ static void refresh() {
     }
     case UI_NEXT: {
       uint32_t age = nowMs() - phaseAt;
-      if (phase == ASK && age > ASK_MS) return uiShow(UI_HOME);
+      if (phase == ASK && nSpot && pi.askId != nSpot) {  // taken back on the cart, or too late
+        lv_label_set_text(nMsg, "The request has ended.");
+        lv_obj_set_style_text_color(nMsg, hex(AMBER), 0);
+        show(nAsk, false), show(nMsgBox, true);
+        phase = DONE, phaseAt = nowMs();
+        break;
+      }
+      if (phase == ASK && nSpot && !linked()) return uiShow(UI_HOME);
+      if (phase == ASK && !nSpot && age > ASK_MS) return uiShow(UI_HOME);
       if (phase == SENT && (pi.resAt > phaseAt || age > REPLY_MS)) {
         bool got = pi.resAt > phaseAt;
+        if (!got && nSpot) spotDone = 0;  // lost on the way: ask again if the cart still waits
         lv_label_set_text(nMsg, got ? pi.res : "No answer from the cart.");
         lv_obj_set_style_text_color(nMsg, hex(got && pi.resOk ? GREEN : AMBER), 0);
         phase = DONE, phaseAt = nowMs();
@@ -737,6 +772,7 @@ void uiBegin() {
 
 void uiShow(UiScreen s) {
   if (s == UI_SCORE && pi.hole > 0) sIdx = pi.hole - 1;  // start on the cart screen's hole
+  if (s != UI_NEXT) nSpot = 0;
   cur = s;
   show(status, s == UI_HOME);  // the other screens use the room
   if (s == UI_NEXT) nextSetup();
@@ -744,4 +780,7 @@ void uiShow(UiScreen s) {
   lv_scr_load(scr[s]);
 }
 
-void uiTick() { refresh(); }
+void uiTick() {
+  watchAsk();
+  refresh();
+}

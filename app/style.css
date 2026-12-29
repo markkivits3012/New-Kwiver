@@ -90,11 +90,21 @@ svg { display: block; }
 #wholehole { top: 138px; width: 60px; height: 60px; padding: 0; justify-content: center; }
 #wholehole svg { width: 42px; height: 42px; }
 
+/* ---- a spot held on the map: placed beside its pin by placeSpot() ---- */
+#spot { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 18px;
+  background: rgba(10, 18, 14, .92); border: 1px solid var(--orange); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+#spotgo { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 12px; height: 56px; text-align: left; }
+#spotgo svg { width: 32px; height: 32px; }
+#spotgo small { display: block; font-size: 13px; font-weight: 600; }
+#spotno { flex: none; width: 52px; height: 56px; display: grid; place-items: center; }
+#spotno svg { width: 22px; height: 22px; }
+#spottext { max-width: 190px; padding: 6px 8px 6px 10px; font-size: 15px; font-weight: 700; line-height: 1.25; }
+
 /* ---- trolley dock (above the flyover video so STOP is always reachable) ------ */
 #trolleybar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5; padding: 8px;
   border-radius: 18px; background: rgba(10, 18, 14, .88); border: 1px solid rgba(255, 255, 255, .1);
   box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
-#trolleybar[hidden], #confirm[hidden], #tpoint[hidden] { display: none; }
+#trolleybar[hidden], #confirm[hidden], #spot[hidden], #spot [hidden] { display: none; }
 #trolleystate { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #dfe9e0;
   margin: 0 4px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tdot { width: 9px; height: 9px; border-radius: 50%; background: #7f8c8d; flex: none; }

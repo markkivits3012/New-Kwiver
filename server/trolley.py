@@ -10,6 +10,8 @@ The gate is the only way a command reaches a trolley. It:
     at a route's start (routes.py), and with library_only refuses them otherwise,
   - refuses goals more than MAX_GOAL_M from the trolley and repeated "goto"
     faster than once a second,
+  - sends the trolley to a spot held on the map only after GO on the handheld
+    remote: the screen's "ask" waits here, and only answer() can start it,
   - writes every command, accepted or refused, to an audit log.
 
 Hold-to-drive from the handheld remote (drive()) skips the goal checks: the
@@ -24,6 +26,7 @@ import datetime
 import json
 import math
 import os
+import secrets
 import threading
 import time
 
@@ -32,17 +35,26 @@ from routes import Spots
 MAX_GOAL_M = 800.0
 GOTO_MIN_INTERVAL_S = 1.0
 GOLFER_STALE_S = 10.0
-TARGETS = ("next_tee", "green_side", "golfer", "point")
+TARGETS = ("next_tee", "green_side", "golfer")
+ASK_S = 20.0                     # the remote's GO must come within this
+ASK_SHOW_S = 5.0                 # how long the outcome stays in the status
+ASK_MOVED_M = 5.0                # the trolley moved this far since asking: ask again
+YD = 1.09361
 
 
 class TrolleyGate:
-    def __init__(self, backend, keepout, course, log_dir, golfer_fix, library=None, library_only=False):
+    def __init__(self, backend, keepout, course, log_dir, golfer_fix, library=None, library_only=False,
+                 remote_linked=None):
         self.t = backend
         self.k = keepout
         self.spots = Spots(keepout, course)
         self.library = library            # RouteLibrary, or None
         self.library_only = library_only  # refuse named moves with no approved route
         self.golfer_fix = golfer_fix
+        self.remote_linked = remote_linked or (lambda: False)
+        self.ask = None                   # a spot waiting for the remote's GO, or how that ended
+        self.ask_lock = threading.Lock()
+        self.stops = 0                    # STOPs so far: see _go()
         self.last_goto = 0.0
         self.log_path = os.path.join(log_dir, "trolley-commands.jsonl")
         os.makedirs(log_dir, exist_ok=True)
@@ -52,18 +64,6 @@ class TrolleyGate:
     def _resolve(self, body):
         """-> (lat, lon, label, spot key or None) or raise ValueError(reason)."""
         target = body.get("target")
-        if target == "point":
-            try:
-                p = (float(body["lat"]), float(body["lon"]))
-            except (KeyError, TypeError, ValueError):
-                raise ValueError("Bad position.")
-            if not (math.isfinite(p[0]) and math.isfinite(p[1])):
-                raise ValueError("Bad position.")
-            ok, why = self.k.check(p)
-            if not ok:
-                raise ValueError(f"Can't send it there: that spot is {why}.")
-            return p[0], p[1], "the marker", None
-
         if target == "golfer":
             fix = self.golfer_fix()
             if not fix or time.time() - fix["t"] > GOLFER_STALE_S:
@@ -91,19 +91,117 @@ class TrolleyGate:
 
         raise ValueError("Unknown target.")
 
+    def _go(self, stops, lat, lon, label, path):
+        """Start the trolley, unless STOP came (stops: the count when the command
+        did) while the route was being planned: STOP wins."""
+        ok, msg = self.t.goto(lat, lon, label, path)
+        if self.stops != stops:
+            self.t.stop("Stopped")
+            return False, "Stopped."
+        return ok, msg
+
+    # ---- a spot held on the map ----------------------------------------------------
+    def _spot(self, body, status):
+        """-> (lat, lon, yards from the trolley) or raise ValueError(reason)."""
+        try:
+            p = (float(body["lat"]), float(body["lon"]))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Bad position.")
+        if not (math.isfinite(p[0]) and math.isfinite(p[1])):
+            raise ValueError("Bad position.")
+        ok, why = self.k.check(p)
+        if not ok:
+            raise ValueError(f"Can't send it there: it's {why}.")
+        at = (status["lat"], status["lon"])
+        far = self.k.length_m([at, p])
+        if far > MAX_GOAL_M:
+            raise ValueError(f"That's {far:.0f} m away; the limit is {MAX_GOAL_M:.0f} m.")
+        if status["state"] in ("driving", "manual"):
+            raise ValueError("The cart is moving. Stop it first.")
+        if not self.k.plan(at, p):
+            raise ValueError("No route to that spot.")
+        return p[0], p[1], round(far * YD)
+
+    def _end_ask(self, state, msg, only=None):
+        """Close a waiting ask (only: that id). -> the ask, or None if there wasn't one."""
+        with self.ask_lock:
+            a = self.ask
+            if not a or a["state"] != "waiting" or (only is not None and a["id"] != only):
+                return None
+            self.ask = {**a, "state": state, "msg": msg, "t": time.time()}
+            return a
+
+    def asking(self):
+        """The ask for the screen: waiting, or how the last one ended; else None."""
+        a, now = self.ask, time.time()
+        if a and a["state"] == "waiting" and now - a["t"] > ASK_S:
+            if self._end_ask("expired", "No answer from the remote.", a["id"]):
+                self._audit({"by": "remote", "cmd": "answer", "request": [a["lat"], a["lon"]],
+                             "ok": False, "msg": "No answer from the remote."})
+            a = self.ask
+        if not a or (a["state"] != "waiting" and now - a["t"] > ASK_SHOW_S):
+            return None
+        return {k: a[k] for k in ("id", "lat", "lon", "yd", "state", "msg")}
+
+    def answer(self, aid, go):
+        """GO or Cancel on the remote for ask number aid. -> (ok, message)."""
+        stops, a, status = self.stops, self.asking(), self.t.status()
+        at = (status["lat"], status["lon"])
+        entry = {"by": "remote", "cmd": "answer", "go": go, "trolley": list(at), "state_before": status["state"]}
+        taken = a and self._end_ask(*(("starting", "Planning the way") if go else
+                                      ("cancelled", "Cancelled on the remote.")), aid)
+        if not taken:
+            ok, msg = False, "That request has ended."
+        elif not go:
+            ok, msg = True, "Cancelled."
+        else:
+            entry["request"] = [taken["lat"], taken["lon"]]
+            if status["state"] in ("driving", "manual") or self.k.length_m([taken["at"], at]) > ASK_MOVED_M:
+                ok, msg = False, "The cart has moved. Ask again."
+            else:
+                ok, msg = self._go(stops, taken["lat"], taken["lon"], "the marker", None)
+            with self.ask_lock:
+                if self.ask and self.ask["id"] == aid:
+                    self.ask.update(state="going" if ok else "refused", msg=msg, t=time.time())
+        entry.update({"ok": ok, "msg": msg})
+        self._audit(entry)
+        return ok, msg
+
     # ---- commands ----------------------------------------------------------------
     def command(self, body, by="screen"):
         """Handle one command from the screen (or STOP from the remote). -> (ok, message)."""
-        cmd = body.get("cmd")
+        cmd, stops = body.get("cmd"), self.stops
         status = self.t.status()
         entry = {"by": by, "cmd": cmd, "target": body.get("target"), "hole": body.get("hole"),
                  "request": [body.get("lat"), body.get("lon")],
                  "trolley": [status["lat"], status["lon"]], "state_before": status["state"]}
         try:
             if cmd == "stop":
+                self.stops += 1
+                self._end_ask("cancelled", "Stopped.")
                 self.t.stop(f"Stopped from the {by}")
                 ok, msg = True, "Stopped."
+            elif cmd == "check":  # the finger is still on the map: may it go there?
+                try:
+                    return True, {"yd": self._spot(body, status)[2]}
+                except ValueError as e:
+                    return False, str(e)
+            elif cmd == "ask":
+                lat, lon, yd = self._spot(body, status)
+                if not self.remote_linked():
+                    raise ValueError("The remote isn't linked, so it can't confirm.")
+                a = {"id": secrets.randbelow(2 ** 30) + 1, "lat": lat, "lon": lon, "yd": yd,
+                     "at": (status["lat"], status["lon"]), "state": "waiting",
+                     "msg": "Confirm on the remote", "t": time.time()}
+                with self.ask_lock:
+                    self.ask = a
+                ok, msg = True, {"id": a["id"], "yd": yd}
+            elif cmd == "unask":
+                self._end_ask("cancelled", "Cancelled.")
+                ok, msg = True, "Cancelled."
             elif cmd == "goto":
+                if body.get("target") == "point":
+                    raise ValueError("Hold the map, then confirm on the remote.")
                 if body.get("target") not in TARGETS:
                     raise ValueError("Unknown target.")
                 now = time.time()
@@ -122,7 +220,8 @@ class TrolleyGate:
                 if far > MAX_GOAL_M:
                     raise ValueError(f"That's {far:.0f} m away; the limit is {MAX_GOAL_M:.0f} m.")
                 self.last_goto = now
-                ok, msg = self.t.goto(lat, lon, label, path)
+                self._end_ask("cancelled", "Another command came first.")
+                ok, msg = self._go(stops, lat, lon, label, path)
                 if ok and path:
                     msg += " (approved route)"
             else:
@@ -137,6 +236,8 @@ class TrolleyGate:
         """v: -1 back .. 1 forward, w: -1 left .. 1 right; 0, 0 = let go. Logged
         once when manual driving starts, not for every repeat."""
         before = self.t.status()
+        if v or w:
+            self._end_ask("cancelled", "Driven by hand instead.")
         if (v or w) and before["state"] != "manual":
             self._audit({"by": by, "cmd": "drive", "trolley": [before["lat"], before["lon"]],
                          "state_before": before["state"], "ok": True, "msg": "Manual driving"})
@@ -146,7 +247,7 @@ class TrolleyGate:
         self.t.heartbeat()
 
     def status(self):
-        return self.t.status()
+        return {**self.t.status(), "ask": self.asking()}
 
     def _audit(self, entry):
         entry = {"t": datetime.datetime.now().isoformat(timespec="seconds"), **entry}

@@ -23,6 +23,8 @@
   const ZOOM_OUT = 0.5;            // pinch: at most this much wider than the whole hole...
   const ZOOM_IN = 6;               // ...and this close, in px per meter (the photo has about 3)
   const RECENTER_MS = 10000;       // a zoomed map goes back to the whole hole after this long untouched
+  const HOLD_MS = 1000;            // finger still on the map this long: send the trolley here?
+  const SPOT_MS = 15000;           // "Send cart" left untouched goes away after this
   const DRAG_PX = 14;              // one finger moving this far drags a zoomed map, less is a tap
 
   // ---- projection: lat/lon -> local meters (east, north) around the course --
@@ -192,7 +194,7 @@
   function idleRecenter() {
     clearTimeout(recenter);
     if (zoomed) recenter = setTimeout(() => {
-      if (fingers.size) return idleRecenter(); // a finger resting on the map is still using it
+      if (fingers.size || spot) return idleRecenter(); // a finger resting on the map, or a question on it
       wholeHole();
       render();
     }, RECENTER_MS);
@@ -626,6 +628,8 @@
     }
 
     drawTrolley();
+    drawSpot();
+    placeSpot();
   }
 
   // Trolley: planned path, goal ring, and an arrow pointing where it's heading.
@@ -710,6 +714,7 @@
   function setHole(i) {
     idx = (i + holes.length) % holes.length;
     tap = null;
+    if (spot && spot.state !== "asked") setSpot(null);
     showPrompt(null);
     declined = null;
     flight = null;
@@ -799,6 +804,7 @@
       const first = !trolley;
       trolley = JSON.parse(e.data);
       trolleyAt = Date.now();
+      followAsk(trolley.ask);
       if (first) {
         $("trolleybar").hidden = false;
         document.body.classList.add("has-trolley");
@@ -822,6 +828,7 @@
   let note = null; // short-lived reply from the server, shown instead of the status
 
   function updateTrolleyBar() {
+    placeSpot();
     if (!trolley) return;
     const lost = Date.now() - trolleyAt > TROLLEY_STALE_MS;
     const T = trolley;
@@ -830,21 +837,16 @@
     if (note && Date.now() < note.until) text = note.text;
     $("ttext").textContent = (T.mock ? "Mock trolley: " : "Trolley: ") + text;
     $("tdot").className = lost ? "lost" : T.state;
-    $("tpoint").hidden = !tap;
     for (const b of document.querySelectorAll("#tbtns .tbtn:not(.stop)")) b.disabled = lost;
   }
 
   function say(text) { note = { text, until: Date.now() + 5000 }; updateTrolleyBar(); }
 
   const TARGET_NAMES = { next_tee: "to the next tee", green_side: "beside this green",
-                         golfer: "to you", point: "to the marker" };
+                         golfer: "to you" };
 
   function askToSend(target) {
     const body = { cmd: "goto", target, hole: holes[idx].no };
-    if (target === "point") {
-      if (!tap) return;
-      Object.assign(body, toLatLon(tap));
-    }
     cancelConfirm();
     $("confirmtext").textContent = `Send the trolley ${TARGET_NAMES[target]}?`;
     $("confirm").hidden = false;
@@ -866,10 +868,102 @@
 
   function stopTrolley() {
     cancelConfirm();
+    setSpot(null);
     post("cmd", { cmd: "stop" }).then(r => say(r.ok ? "Stopped." : r.msg));
   }
 
-  // inverse of proj(), for sending tapped map points
+  // ---- a spot held on the map -----------------------------------------------------
+  // spot = {p, state, text, id}: "checking" with the server, "ready" (Send cart is
+  // showing), "asked" (waiting for the remote's GO) or "said" (why not, for a moment).
+  // The server holds the request and only the remote can start it: see trolley.py.
+  let spot = null, spotTimer = 0;
+
+  function setSpot(s, ms) {
+    clearTimeout(spotTimer);
+    spot = s;
+    if (s && ms) spotTimer = setTimeout(() => setSpot(null), ms);
+    $("spotgo").hidden = !s || s.state !== "ready";
+    $("spottext").hidden = !$("spotgo").hidden;
+    $("spottext").textContent = s ? s.text || "" : "";
+    if (!flight && !videoOn) draw();
+    placeSpot();
+  }
+
+  function holdSpot(p) {
+    if (spot && spot.state === "asked") return; // one at a time; its X takes it back
+    tap = null;
+    const s = { p, state: "checking", text: "Checking..." };
+    setSpot(s);
+    render();
+    post("cmd", { cmd: "check", ...toLatLon(p) }).then(r => {
+      if (spot !== s) return;
+      if (!r.ok) return setSpot({ ...s, state: "said", text: r.msg }, 5000);
+      $("spotyd").textContent = `${r.msg.yd} yds from cart`;
+      setSpot({ ...s, state: "ready" }, SPOT_MS);
+    });
+  }
+
+  function askSpot() {
+    if (!spot || spot.state !== "ready") return;
+    const s = { ...spot, state: "asked", text: "Asking..." };
+    setSpot(s);
+    post("cmd", { cmd: "ask", ...toLatLon(s.p) }).then(r => {
+      if (spot !== s) { if (r.ok) post("cmd", { cmd: "unask" }); return; } // X came first
+      if (!r.ok) return setSpot({ ...s, state: "said", text: r.msg }, 5000);
+      setSpot({ ...s, id: r.msg.id, at: Date.now(), text: "Press GO on the remote" }, 30000);
+    });
+  }
+
+  function dropSpot() {
+    if (spot && spot.id) post("cmd", { cmd: "unask" });
+    setSpot(null);
+  }
+
+  // how the request went, from the trolley's status
+  function followAsk(a) {
+    if (!spot || !spot.id) return;
+    if (a && a.id === spot.id && (a.state === "waiting" || a.state === "starting")) return;
+    if (!a || a.id !== spot.id) { // a status from before the request, or one that's long over
+      if (Date.now() - spot.at > 3000) setSpot(null);
+      return;
+    }
+    if (a.state === "going") return setSpot(null); // its route shows on the map
+    setSpot({ p: spot.p, state: "said", text: a.msg }, 5000);
+  }
+
+  // beside the pin, clear of the map buttons, the dock and any banner
+  function placeSpot() {
+    const el = $("spot");
+    el.hidden = !spot || !!flight || videoOn || !!mode3d;
+    if (el.hidden) return;
+    const s = view.toScreen(spot.p), w = el.offsetWidth, h = el.offsetHeight, W = canvas.width;
+    const bar = $("trolleybar"), low = (bar.hidden ? canvas.height : bar.offsetTop) - h - 8;
+    const top = Math.max(8, ...[...document.querySelectorAll("#mapwrap .banner:not([hidden])")]
+      .map(b => b.offsetTop + b.offsetHeight + 8));
+    let y = s.y - h - 46;                      // above the pin's head...
+    if (y < top) y = s.y + 18;                 // ...or below its foot
+    y = Math.max(top, Math.min(low, y));
+    const right = y < 206 ? W - 196 : W - 8;   // Flyover, 3D and recenter are up there
+    const x = Math.max(8, Math.min(right - w, s.x - w / 2));
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+  }
+
+  function drawSpot() {
+    if (!spot) return;
+    const s = view.toScreen(spot.p);
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.bezierCurveTo(s.x - 4, s.y - 12, s.x - 13, s.y - 16, s.x - 13, s.y - 26);
+    ctx.arc(s.x, s.y - 26, 13, Math.PI, 0);
+    ctx.bezierCurveTo(s.x + 13, s.y - 16, s.x + 4, s.y - 12, s.x, s.y);
+    ctx.fillStyle = "#ffa53b"; ctx.fill();
+    ctx.strokeStyle = "#1a1205"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(s.x, s.y - 26, 5, 0, 2 * Math.PI);
+    ctx.fillStyle = "#1a1205"; ctx.fill();
+  }
+
+  // inverse of proj(), for sending map points
   const toLatLon = p => ({ lat: lat0 + p.y / KY, lon: lon0 + p.x / KX });
 
   // ---- input ---------------------------------------------------------------------
@@ -930,7 +1024,12 @@
     fingers.set(e.pointerId, canvasAt(e.clientX, e.clientY));
     if (flight) { stopFlyover(); gesture = { kind: "done" }; return; } // any touch skips the flyover
     if (fingers.size === 2) return gesture && gesture.kind === "done" ? undefined : grab("zoom");
-    gesture = { kind: "tap", from: canvasAt(e.clientX, e.clientY), pts: [[e.clientX, e.clientY, 0]], t0: e.timeStamp };
+    const g = gesture = { kind: "tap", from: canvasAt(e.clientX, e.clientY), pts: [[e.clientX, e.clientY, 0]], t0: e.timeStamp };
+    if (trolley) setTimeout(() => {
+      if (gesture !== g || g.moved) return; // lifted, dragged or pinched by now
+      gesture = { kind: "done" };           // letting go is not a tap
+      holdSpot(view.toWorld(g.from.x, g.from.y));
+    }, HOLD_MS);
   });
   canvas.addEventListener("pointermove", e => {
     if (!fingers.has(e.pointerId) || !gesture) return;
@@ -939,7 +1038,8 @@
     if (gesture.kind === "tap") {
       for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]))
         gesture.pts.push([c.clientX, c.clientY, e.timeStamp - gesture.t0]);
-      if (zoomed && dist(p, gesture.from) > DRAG_PX) grab("move");
+      if (dist(p, gesture.from) > DRAG_PX) gesture.moved = true;
+      if (zoomed && gesture.moved) grab("move");
     }
     if (!frame) frame = requestAnimationFrame(follow); // once per picture, however fast events come
   });
@@ -962,6 +1062,7 @@
     const settled = g.pts.filter(p => p[2] >= 40), use = settled.length ? settled : g.pts;
     const med = k => use.map(p => p[k]).sort((a, b) => a - b)[use.length >> 1];
     const at = canvasAt(med(0), med(1));
+    if (spot && spot.state !== "asked") return setSpot(null); // a tap beside the question: never mind
     // tapping the same marker again clears it
     tap = tap && dist(view.toScreen(tap), at) < 30 ? null : view.toWorld(at.x, at.y);
     render();
@@ -992,6 +1093,8 @@
   }
   onTap($("confirmyes"), sendPending);
   onTap($("confirmno"), cancelConfirm);
+  onTap($("spotgo"), askSpot);
+  onTap($("spotno"), dropSpot);
   onTap($("holepromptgo"), () => { if (prompt != null) setHole(prompt); });
   onTap($("holepromptno"), () => { declined = prompt; showPrompt(null); });
   // hold the GPS status line for 3 s: the touch calibration page

@@ -4,6 +4,21 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Hold the map to send the cart, Dec 29 2026
+
+- Hold 1 s -> pin and **Send cart** -> the remote asks -> GO on the remote starts it.
+  The Pi holds the request (`TrolleyGate`: `check`, `ask`, `unask`, `answer`) and
+  refuses a map point any other way; the old **To marker** button is gone.
+- Also fixed: a STOP that came while a route was being planned (Next tee and Green
+  too) was overridden when the planning finished. Now STOP wins.
+- Tested on the PC only: the screen with the mock trolley and remote, the rules, the
+  remote's screen code. **Not flashed to the remote, not on the Pi.** The Pi has no
+  trolley, so there the hold stays hidden until a real one is connected.
+- The remote doesn't buzz: no buzzer pin is set up in `remote/src/board.h`.
+- Before a real cart drives itself: Pi -> motor speed commands, better positioning
+  (RTK), a heading at standstill, obstacle sensing, a physical emergency stop.
+  First drives: straight lines in an empty field, someone beside it on STOP.
+
 ## Pinch to zoom, Dec 29 2026
 
 - Map: pinch zooms (0.5x the whole hole to 6 px/m), one finger drags once zoomed,
@@ -13,9 +28,7 @@ what's next). Details belong in the docs it links to; keep this short.
   into mouse clicks. `pi/multitouch.sh` overrides that in the desktop user's
   `rc.xml`; no sudo, works at once, `--undo`.
 - Tested with simulated fingers at 800x480, and the script on a copy of the Pi's
-  settings. The first version (63f374f) and the touch setting are on the Pi; the
-  recenter icon and 10 s return are simulator only so far. Try every screen there,
-  not just the map: all buttons now get touches instead of mouse clicks.
+  settings. All of it is on the Pi since 10:45 and working there.
 
 ## Map style: satellite or drawn, Dec 29 2026
 

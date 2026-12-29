@@ -13,6 +13,7 @@ struct PiInfo {
   int cg = -1;               // metres from the cart to the middle of the hole's green
   int holes = 0;             // the cart screen's scorecard; 0 = none
   int8_t par[MAX_HOLES] = {}, sc[MAX_HOLES] = {};  // hole n at n - 1; 0 = no par / no score
+  int askId = -1, askYd = -1;  // the cart's screen wants to send it to a marker, this far; -1 = no
   char trolley[12] = "";     // none, idle, driving, manual, stopped
   char res[64] = "";         // reply to the last command, and when it came
   bool resOk = false;
@@ -32,6 +33,7 @@ bool gpsData();
 int batteryPct();
 void stopNow();                     // STOP burst
 void sendGoto(bool green);          // the cart to the next tee, or beside this hole's green
+void sendAnswer(int id, bool go);   // to that request: GO or Cancel
 bool sendScore(int hole, int strokes);  // false: not linked, or one is still going out
 extern uint32_t stopPressed;        // nowMs() of the last STOP, 0 = none
 

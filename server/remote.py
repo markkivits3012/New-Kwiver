@@ -7,7 +7,7 @@ The remote sends a signed heartbeat with its GPS fix every second, STOP,
 hold-to-drive commands and "go to the next tee" or "to the green". The listener
 checks every message against the pairing key (remote.key in the state folder,
 made by pi/pair-remote.sh), keeps the newest status for the Settings screen,
-passes STOP, drive and the go-tos to the trolley gate, and answers each heartbeat with
+passes STOP, drive, the go-tos and the answer to "send the cart to the marker?" to the trolley gate, and answers each heartbeat with
 the yardages for the hole on the cart's screen.
 """
 import glob
@@ -129,16 +129,17 @@ class RemoteLink:
     """Listens for the remote. status() is what the Settings card shows.
 
     Hooks: on_stop(); on_drive(v, w); on_goto(target) -> (ok, msg), target one
-    of GOTO_TARGETS; on_score(hole, strokes or None); trolley_state() -> "none"/"idle"/...;
-    info(fix) -> extra ack fields (hole, next, yd, cart, cg, card: see PROTOCOL.md)."""
+    of GOTO_TARGETS; on_score(hole, strokes or None); on_answer(id, go) -> (ok, msg); trolley_state() -> "none"/"idle"/...;
+    info(fix) -> extra ack fields (hole, next, yd, cart, cg, card, ask: see PROTOCOL.md)."""
 
     def __init__(self, key_path, bridge=BRIDGE_GLOB, on_stop=None, trolley_state=None,
-                 key=None, port=PORT, on_drive=None, on_goto=None, on_score=None, info=None):
+                 key=None, port=PORT, on_drive=None, on_goto=None, on_score=None, info=None, on_answer=None):
         self.key_path, self.bridge, self.port = key_path, bridge, port
         self.on_stop = on_stop or (lambda: None)
         self.on_drive = on_drive or (lambda v, w: None)
         self.on_goto = on_goto or (lambda target: (False, "No trolley."))
         self.on_score = on_score or (lambda hole, strokes: None)
+        self.on_answer = on_answer or (lambda aid, go: (False, "No trolley."))
         self.info = info or (lambda fix: {})
         self.trolley_state = trolley_state or (lambda: "none")
         self.fixed_key = key              # the PC mock's: it talks UDP on 127.0.0.1
@@ -266,6 +267,12 @@ class RemoteLink:
             if not (_int(hole, 1, 99) and (n is None or _int(n, 1, 30))):
                 return None
             self.on_score(hole, n)
+        elif k == "cmd" and msg.get("cmd") == "answer":
+            aid, go = msg.get("id"), msg.get("go")
+            if not (_int(aid, 1, 2 ** 31) and isinstance(go, bool)):
+                return None
+            ok, text = self.on_answer(aid, go)
+            return {"k": "res", "seq": seq, "ok": ok, "msg": str(text)[:MAX_MSG]}
         elif k == "cmd":
             if msg.get("cmd") != "goto" or msg.get("target") not in GOTO_TARGETS:
                 return {"k": "res", "seq": seq, "ok": False, "msg": "Unknown command."}
@@ -277,10 +284,11 @@ class RemoteLink:
 class MockRemote:
     """Pretend remote for the PC: speaks the real protocol to the listener on
     127.0.0.1, walking a few metres beside the cart with a slowly draining
-    battery."""
+    battery. answer: what it presses 3 s after the cart asks to be sent to a
+    marker: "go", "cancel" or "none"."""
 
-    def __init__(self, key, port, cart_fix):
-        self.key, self.port, self.cart_fix = key, port, cart_fix
+    def __init__(self, key, port, cart_fix, answer="go"):
+        self.key, self.port, self.cart_fix, self.answer = key, port, cart_fix, answer
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
@@ -288,6 +296,7 @@ class MockRemote:
         sock.settimeout(0.5)
         to = ("127.0.0.1", self.port)
         sid, seq, bat, t0 = None, 0, 96.0, time.time()
+        asked, asked_t = None, 0.0
         while True:
             try:
                 if sid is None:
@@ -302,6 +311,14 @@ class MockRemote:
                     sid, seq = msg["sid"], 0
                 elif msg and msg.get("k") == "rehello":
                     sid = None
+                ask = msg and msg.get("ask")
+                if ask and ask["id"] != asked:
+                    asked, asked_t = ask["id"], time.time()
+                elif ask and self.answer != "none" and time.time() - asked_t >= 3:
+                    seq += 1
+                    sock.sendto(sign(self.key, {"k": "cmd", "sid": sid, "seq": seq, "cmd": "answer",
+                                                "id": asked, "go": self.answer == "go"}), to)
+                    sock.recvfrom(1024)
             except OSError:  # listener not up yet, or no reply
                 pass
             bat = max(5.0, bat - 0.01)

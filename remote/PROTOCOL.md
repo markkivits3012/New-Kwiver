@@ -83,8 +83,10 @@ Every message has `"k"` (kind). Remote → Pi:
 | `stop` | STOP pressed: 5 copies, 100 ms apart | `sid` (if any), `seq` |
 | `drive` | every 200 ms while driving by hand; `0, 0` twice on letting go (the firmware has no driving screen at present) | `sid`, `seq`, `v`, `w` |
 | `cmd` | GO on "Send the cart to hole N tee?" or "... hole N green?", or "Hole N tee instead" | `sid`, `seq`, `cmd`: `goto`, `target`: `next_tee` or `green_side` |
+| `cmd` | GO, Cancel or BACK on "Send cart to the marker" | `sid`, `seq`, `cmd`: `answer`, `id`: the `ask`'s, `go`: `true` or `false` |
 | `cmd` | a score entered on the Score screen, 0.6 s after the last swipe; again every 2 s until the `card` shows it | `sid`, `seq`, `cmd`: `score`, `hole`: 1 to 99, `strokes`: 1 to 30 or `null` (clear) |
 
+- `cmd` `answer`: GO or Cancel to the cart's `ask` (below).
 - `hb` is the heartbeat **and** the position report, so a position can never
   arrive without proof the link is alive.
 - `seq`: counts up from 1 within a session, one per `hb` or `stop`.
@@ -115,11 +117,11 @@ Pi → remote:
 | k | Reply to | Fields |
 |---|---|---|
 | `welcome` | `hello` | `n` (echoed), `sid`: 16 hex chars |
-| `ack` | `hb`, `drive`, `stop`, `cmd` `score` | `seq` (echoed), `trolley`: `none`, `idle`, `driving`, `manual` or `stopped`; and on all but `stop` also `hole`, `next`, `yd`, `cart`, `cg`, `card` |
-| `res` | `cmd` `goto` | `seq` (echoed), `ok`, `msg`: the gate's answer, at most 60 characters |
+| `ack` | `hb`, `drive`, `stop`, `cmd` `score` | `seq` (echoed), `trolley`: `none`, `idle`, `driving`, `manual` or `stopped`; and on all but `stop` also `hole`, `next`, `yd`, `cart`, `cg`, `card`, `ask` |
+| `res` | `cmd` `goto` or `answer` | `seq` (echoed), `ok`, `msg`: the gate's answer, at most 60 characters |
 | `rehello` | `hb`, `drive` or `cmd` with an unknown `sid` | (nothing) |
 
-The `ack` extras, all `null` when the cart's screen hasn't said which hole it
+The `ack` extras, all but `ask` `null` when the cart's screen hasn't said which hole it
 shows in the last 30 s:
 
 - `hole`: that hole's number; `next`: the hole after it (what Next tee goes to).
@@ -132,6 +134,12 @@ shows in the last 30 s:
 - `card`: the scorecard on the cart's screen, `{"par": [...], "sc": [...]}`,
   one number per hole in order (holes are numbered from 1, so hole n is at
   n - 1); `0` = no par / no score yet.
+- `ask`: `{"id": 123, "yd": 140}` while the cart's screen is asking to send the
+  cart to a spot held on its map, `yd` yards from the cart; else `null`. The
+  remote shows the question over any screen (ignoring taps for the first 0.7 s) and
+  sends `answer`. The Pi starts the cart only on `go` for the waiting `id`, within
+  20 s, if the cart hasn't moved; STOP, hand driving or another go-to ends the
+  request. If the `res` is lost and `ask` is still there, the remote asks again.
 
 ## Sessions and replay
 

@@ -1,8 +1,0 @@
-[Plymouth Theme]
-Name=kwiver
-Description=Kwiver startup screen
-ModuleName=script
-
-[script]
-ImageDir=/usr/share/plymouth/themes/kwiver
-ScriptFile=/usr/share/plymouth/themes/kwiver/kwiver.script

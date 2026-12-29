@@ -1,0 +1,16 @@
+# Written by tashua-golf-map pi/boot-splash.sh: keeps the logo up until the desktop.
+# Nothing waits for it, and it only runs with golfmap.logo=1 in cmdline.txt.
+[Unit]
+Description=Kwiver logo until the desktop starts
+DefaultDependencies=no
+ConditionKernelCommandLine=golfmap.logo=1
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/share/golfmap-splash/hold.py /usr/local/share/golfmap-splash/kwiver-boot.tga
+TimeoutStopSec=5
+
+[Install]
+WantedBy=sysinit.target

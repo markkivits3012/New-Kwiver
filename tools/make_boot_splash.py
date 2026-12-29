@@ -3,9 +3,9 @@
 
     python tools/make_boot_splash.py        (PC only: needs Edge or Chrome, and Pillow)
 
-Writes pi/splash/kwiver-boot.png (Plymouth, wallpaper, the cover while Chromium
-loads) and kwiver-boot.tga (the kernel's own logo). The kernel wants a 24-bit
-uncompressed TGA of at most 224 colours and doesn't scale it, hence 800x480.
+Writes pi/splash/kwiver-boot.png (wallpaper, and the cover while Chromium loads) and
+kwiver-boot.tga (what hold.py paints before that). hold.py doesn't scale it, hence
+800x480; few colours keep its conversion quick.
 """
 import pathlib, shutil, struct, subprocess, sys, tempfile
 from PIL import Image

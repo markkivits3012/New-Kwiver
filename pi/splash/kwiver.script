@@ -1,6 +1,0 @@
-// The Kwiver logo in the middle of a navy screen, for starting up and shutting down.
-Window.SetBackgroundTopColor(0.086, 0.149, 0.290);
-Window.SetBackgroundBottomColor(0.086, 0.149, 0.290);
-logo = Image("kwiver-boot.png");
-sprite = Sprite(logo);
-sprite.SetPosition((Window.GetWidth() - logo.GetWidth()) / 2, (Window.GetHeight() - logo.GetHeight()) / 2, 0);

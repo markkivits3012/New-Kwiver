@@ -4,14 +4,43 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Kwiver logo at startup, Dec 29 2026 (written, not run on the Pi yet)
+## Kwiver logo at startup, Dec 29 2026 (works in a trial; make it permanent)
 
-- `sudo bash pi/boot-splash.sh` then reboot: rainbow off, our logo from the
-  kernel, Plymouth, wallpaper, and a cover (`pi/splash/cover.py`, started by
-  `kiosk.sh`) until Chromium opens. `--undo` reverses it. No internet needed.
-- Tested on a copy of the Pi's boot files (install, re-run, undo, logo missing);
-  the cover was shown on the Pi's screen. **Not tested: a real start.** Copy the
-  SD card first. Look for gaps between the stages, and how soon the logo shows.
+- `pi/boot-splash.sh`: rainbow and Plymouth off, our logo painted by
+  `pi/splash/hold.py`, wallpaper, and a cover (`pi/splash/cover.py`, started by
+  `kiosk.sh`) until Chromium opens. No internet needed.
+- **The first version (596fe46) stopped the Pi from starting.** It dropped
+  `console=tty1`, as Raspberry Pi's own tool does; the serial port is off here
+  (`8250.nr_uarts=0`, no ttyS0), so that left no console, and the initramfs hands
+  over through `/dev/console`. Repaired by hand on the card (Pi runs again, on a
+  plain `cmdline.txt` with startup text showing). Never remove `console=tty1`.
+- Now it's a **trial first**: run it, `sudo reboot "0 tryboot"`, and only after a
+  good start `--keep`. A failed trial is undone by unplugging. `--undo` reverses
+  it all.
+- **First trial (07:12): started fine, but the logo came late.** From the video:
+  blank lit screen until 33 s, with file-check, cloud-init and low-voltage text,
+  then the logo for 10 s, a white flash, and the map at 46 s. Two causes:
+  - The Pi's kernel (6.18.50, Sep 11) hides the logo when `quiet` is on; Raspberry
+    Pi changed that on Oct 23. Now `quiet loglevel=5`, which gets past it.
+  - The display driver wipes the screen at ~7.4 s. `pi/splash/hold.py`
+    (`golfmap-splash.service`) now paints the logo until the desktop has the screen.
+- **Second trial (07:30): stuck on the logo, the desktop never opened.** `hold.py`
+  put the text screen in graphics mode, and the kernel ignores screen switches in
+  that mode. Now it makes the text navy and repaints instead; checked on the Pi's
+  real screen (text and a full reset leave the logo untouched).
+- **Third trial (07:35): nothing on the screen, unplugged.** It left no log, so the
+  cause isn't proven. Suspect: the kernel's own logo (`fullscreen_logo=1`), which
+  `loglevel=5` had made it draw for the first time; before Raspberry Pi's Oct 18
+  2026 fixes it draws from freed memory. Dropped: `hold.py` paints earlier instead.
+- **Fourth trial (07:42): works.** A line or two of text, the logo from ~7 s after
+  Linux starts, a couple of flashes, the map. Log is clean, nothing failed. The
+  flashes: the display driver starting (0.5 s dark), the desktop taking over, and
+  Chromium's white first page.
+- **Next: `--keep`** (while still running from that trial), then one ordinary
+  restart and one from power off. Until then a normal start shows the old text.
+  During a trial the system log is kept on the card, until `--keep` or `--undo`.
+- **The Pi reports low voltage** at every start and in use (`vcgencmd
+  get_throttled` = 0x50005): check its 5 V supply and cable.
 - Motors wait for the S8050s and 10 uF capacitors (not here yet).
 
 ## PICK UP HERE (motors): both wheels running on the new boards, Dec 26 2026

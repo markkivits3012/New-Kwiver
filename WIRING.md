@@ -16,6 +16,9 @@ From the enclosure's 5 V supply (MW MDR-40-5, 5 V 5 A), not USB-C:
 | pin 2 (5V) | + | 18-20 AWG, short, crimped ends |
 | pin 6 (GND) | - | the same |
 
+A second pair, to another 5V and GND pin (such as pins 4 and 14), was added Dec 29
+2026: one pair lost 0.19 V and the Pi kept reporting low voltage. Not in the diagram.
+
 **Check the polarity before switching on:** these pins skip the fuse on the USB-C
 socket, and don't feed the Pi from both at once.
 

@@ -8,7 +8,7 @@ what's next). Details belong in the docs it links to; keep this short.
 
 - **Settings → Map**: Satellite (photo) or Drawn (the shapes shown before the photo
   loads), saved in `player.json` (`"map"`). 3D view and 3D flyovers keep the photo.
-- Tested in the simulator only. Not on the Pi yet: needs an update package.
+- On the Pi since 09:36 and working there.
 - To judge outside in the sun; if it's too dark, brighten `STYLE` in `app/app.js`.
 
 ## Kwiver logo at startup, Dec 29 2026 (done; in use on the Pi)
@@ -47,11 +47,15 @@ what's next). Details belong in the docs it links to; keep this short.
   fully powered off both show the logo and open the map. If the Pi ever won't
   start: SD card in a PC, `cmdline.txt.before-splash` over `cmdline.txt`, with
   ` plymouth.enable=0` added to its line.
-- **Low voltage: gone after reseating wires** (Dec 29, 09:29). Every start that
-  morning had warnings within a minute; now `0x0` over 11 minutes including a
-  2-minute Flyover, CPU at 1500 MHz. Probably a poor connection; which one isn't
-  known. If it's back: measure at A and B in [WIRING.md](WIRING.md)'s diagram,
-  pins 2 and 6 first.
+- **Low voltage: much better, still borderline** (Dec 29, 10:18). Measured 5.1 V at
+  the supply, 4.91 V at the Pi: the loss was in the wires and their ends. Redoing
+  the ends didn't help (all four cores busy: low about 2/3 of a minute, slowed to
+  600 MHz). A **second pair of wires** did: no dip at startup, four short dips in
+  2 minutes of full load, mostly at 1500 MHz.
+- **Next for the voltage:** measure under load at the supply and at the Pi's second
+  pair. Supply under 5.0 V: it sags. Pi more than 0.1 V lower: still a poor joint.
+  Both fine: turn the supply up to 5.2 V, no higher. To load the Pi:
+  `for i in 1 2 3 4; do timeout 300 sh -c 'while :; do :; done' & done`
 - **GPS was silent: its wire had come loose**, reseated, data again (no satellites
   indoors). Quick test for a dead line: `pinctrl set 13 pd; pinctrl get 13` (`lo` =
   nothing connected or no power), then `pinctrl set 13 pu`. Bridge and remote fine.

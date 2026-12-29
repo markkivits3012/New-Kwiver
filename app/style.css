@@ -94,7 +94,7 @@ svg { display: block; }
 #spot { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 18px;
   background: rgba(10, 18, 14, .92); border: 1px solid var(--orange); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
 #spotgo { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 12px; height: 56px; text-align: left; }
-#spotgo svg { width: 32px; height: 32px; }
+#spotgo svg { width: 46px; height: 46px; }
 #spotgo small { display: block; font-size: 13px; font-weight: 600; }
 #spotno { flex: none; width: 52px; height: 56px; display: grid; place-items: center; }
 #spotno svg { width: 22px; height: 22px; }

@@ -43,7 +43,16 @@
     <!-- a spot held on the map: send the trolley there, once the remote says GO -->
     <div id="spot" hidden>
       <button id="spotgo" class="tbtn go">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12M6 4v8.5M14.5 4l2 7.5M9.5 12.5h-7v5h2.2M9.300 17.5h5.400M9.5 12.5V9.5H6M9.5 12.5h1.5l1 2h2l1-3h3.5l3 2.5v3.5h-1.900"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="18" r="2.2"/></svg>
+        <!-- the cart in the Kwiver logo (builder/Images/kwiver-boot-240x280.svg), clubs a little thicker -->
+        <svg viewBox="18 8 128 132" fill="none" stroke="#16264a" stroke-linecap="round"><g transform="translate(166 0) scale(-1 1)">
+          <path stroke-width="4.5" d="M46 100L92 26M52 100L100 22M58 100L106 24"/>
+          <path stroke-width="5" d="M116.8 40H79"/><path stroke-width="8" d="M102 100L122 22L141 15M60 108L34 122"/>
+          <path stroke-width="7" d="M102 19H107M109 22.5H114"/>
+          <ellipse cx="90" cy="23" rx="9" ry="6" fill="#16264a" stroke="none" transform="rotate(-20 90 23)"/>
+          <path fill="#16264a" stroke="none" d="M40 104L58 98L110 95Q124 95 124 106L120 114L56 114Q44 114 40 104Z"/>
+          <circle cx="112" cy="116" r="18" stroke-width="6" fill="#f5a83d"/><path stroke-width="5" d="M112 116V101M112 116L125 123.5M112 116L99 123.5"/>
+          <circle cx="34" cy="124" r="9.5" stroke-width="4.5" fill="#f5a83d"/>
+        </g></svg>
         <span>Send cart<small id="spotyd"></small></span>
       </button>
       <span id="spottext" hidden></span>

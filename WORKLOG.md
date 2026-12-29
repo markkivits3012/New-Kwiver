@@ -851,6 +851,17 @@ only 3 A.
 
 ### Where it stands
 
+- **Dec 11: the Next tee tile offers the green first** (2d73e73, merged with
+  the ESP-NOW link in 0550674). With the cart more than 30 m from the middle of
+  the green of the hole on its screen, the tile is a green and flag and asks
+  "Send the cart to Hole 6 green?" (`goto` `green_side`), with "Hole 7 tee
+  instead" below. The Pi sends that distance as `cg` in the `ack`. Tested with a
+  scripted remote on the simulator; flashed and on the Pi Dec 11. **Not yet
+  seen on the remote:** it needs a cart GPS fix, and the drive a real cart.
+- **Dec 8: joystick wired to the remote** (KY-023 type; X GPIO2, Y GPIO3, click
+  GPIO17, on 3V3). Both axes and the click checked with the `JOY` serial command
+  (wiring and readings in remote/README.md). **Nothing drives the cart from it
+  yet**: next is a drive screen that sends `drive` (PROTOCOL.md).
 - **Nov 23: the link moves from Wi-Fi to ESP-NOW through a radio bridge.**
   The Pi's Wi-Fi chip couldn't hold the remote either way round: as a client
   its joins timed out (remote's LOG: "pi joined", "pi left" 4 s later, over and

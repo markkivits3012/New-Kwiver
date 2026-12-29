@@ -36,8 +36,8 @@ what's next). Details belong in the docs it links to; keep this short.
   Linux starts, a couple of flashes, the map. Log is clean, nothing failed. The
   flashes: the display driver starting (0.5 s dark), the desktop taking over, and
   Chromium's white first page.
-- **Permanent since 07:46** (`--keep`); an ordinary restart shows the logo and opens
-  the map. Not tried yet: a start from fully powered off. If the Pi ever won't
+- **Permanent since 07:46** (`--keep`); an ordinary restart and a start from
+  fully powered off both show the logo and open the map. If the Pi ever won't
   start: SD card in a PC, `cmdline.txt.before-splash` over `cmdline.txt`, with
   ` plymouth.enable=0` added to its line.
 - **The Pi reports low voltage** at every start and in use (`vcgencmd

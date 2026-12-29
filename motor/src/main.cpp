@@ -1,10 +1,10 @@
 // Motor controller for the cart's two hoverboard wheels: an ESP32-S3 DevKitC-1 (the
 // same board as the radio bridge; a NodeMCU/ESP8266 also builds) driving two ZS-X11H
-// BLDC boards. For now it's driven from the serial monitor with the wheels
-// off the ground; later the Pi sends the same commands over USB.
+// BLDC boards. The Pi drives it over a UART on GPIO17/18 (pilink.h); the serial
+// monitor on USB drives it too, for the bench.
 //
 // It fails safe on its own, whatever the other end does:
-// - a drive command lasts RUN_MS at most, then the wheels slow down, stop and brake: a lost link,
+// - a drive command lasts RUN_MS at most (PI_RUN_MS from the Pi), then the wheels slow down, stop and brake: a lost link,
 //   a crash on the Pi or a forgotten test can't leave them turning
 // - speed ramps (no jerks), direction only changes once a wheel has stopped,
 //   and speed is capped at MAX_PCT while testing
@@ -17,6 +17,8 @@
 //   S        stop and brake now              STATUS  what each wheel is doing
 //   Z        zero the pulse counts
 #include <Arduino.h>
+
+#include "pilink.h"
 
 static const int MAX_PCT = 30;           // raise once the cart is trusted
 #ifndef RUN_SECS
@@ -157,6 +159,7 @@ void speedOut(Motor &m, int pct) {
 
 uint32_t runUntil = 0;
 bool running = false;
+int fault = 0;  // told to the Pi: 1 = a powered wheel gave no pulses
 
 void apply(Motor &m) {
   bool fwd = m.now >= 0;
@@ -199,15 +202,16 @@ void ramp(Motor &m) {
   apply(m);
 }
 
-void drive(int left, int right) {
+void drive(int left, int right, uint32_t ms = RUN_MS) {
   left = constrain(left, -MAX_PCT, MAX_PCT);
   right = constrain(right, -MAX_PCT, MAX_PCT);
   motors[0].target = left;
   motors[1].target = right;
   for (Motor &m : motors) m.want = 0;
   for (Motor &m : motors) apply(m);  // releases the brake on a wheel that's going to move
-  runUntil = millis() + RUN_MS;
+  runUntil = millis() + ms;
   running = left || right;
+  if (ms != RUN_MS) return;  // from the Pi, ten a second: don't fill the monitor
   Serial.printf("OK left %d%% right %d%% for %lu s (max %d%%)\n", left, right,
                 (unsigned long)(RUN_MS / 1000), MAX_PCT);
 }
@@ -232,6 +236,7 @@ void holdSpeed() {
     if (m.want == 0) continue;
     if (min((uint32_t)(micros() - pulseUs[i]) / 1000, (uint32_t)(millis() - m.wantSince)) > NO_PULSE_MS) {
       Serial.printf("ERR no pulses from the %s wheel\n", m.name);
+      fault = 1;
       easeOff("speed unknown");
       return;
     }
@@ -247,7 +252,7 @@ void holdSpeed() {
   }
 }
 
-void driveMph(float left, float right) {
+void driveMph(float left, float right, uint32_t ms = RUN_MS) {
   float mph[2] = {left, right};
   running = false;
   for (int i = 0; i < 2; i++) {
@@ -262,11 +267,64 @@ void driveMph(float left, float right) {
     m.want = want;
     running = running || want != 0;
   }
-  runUntil = millis() + RUN_MS;
+  runUntil = millis() + ms;
   holdSpeed();
   for (Motor &m : motors) apply(m);
+  if (ms != RUN_MS) return;
   Serial.printf("OK left %.2f mph right %.2f mph for %lu s (max %.1f)\n", mph[0], mph[1],
                 (unsigned long)(RUN_MS / 1000), MAX_MPH);
+}
+#endif
+
+#if defined(ESP32)
+// ---- the Pi, on a UART ------------------------------------------------------------
+// GPIO17/18 like the radio bridge; not the pins marked TX/RX, which are the USB chip's.
+static const uint8_t PI_RX = 18, PI_TX = 17;
+static const uint32_t PI_RUN_MS = 600;     // it repeats every 100 ms: silent this long = stop
+static const uint32_t PI_REPORT_MS = 200;
+// The Pi sends each wheel -100 to 100; what 100 means is decided here. Plain power until
+// BOTH wheels' hall wires are connected, then true: a set speed, held uphill too. (With
+// one missing, every drive would end in "no pulses" after 2 s.)
+static const bool PI_HOLDS_SPEED = false;
+static const float PI_FULL_PCT = 20;       // about 1.2 mph unloaded; never past MAX_PCT
+static const float PI_FULL_MPH = MAX_MPH;
+
+void piCommand(const pilink::Command &c) {
+  if (c.kind == pilink::STOP) {
+    stopNow("the Pi");
+    fault = 0;
+  } else if (c.kind == pilink::DRIVE && !c.left && !c.right) {
+    if (running) easeOff("the Pi let go");
+    fault = 0;
+  } else if (c.kind == pilink::DRIVE && !fault) {  // after a fault it must let go first
+    if (PI_HOLDS_SPEED) driveMph(c.left * PI_FULL_MPH / 100, c.right * PI_FULL_MPH / 100, PI_RUN_MS);
+    else drive(lroundf(c.left * PI_FULL_PCT / 100), lroundf(c.right * PI_FULL_PCT / 100), PI_RUN_MS);
+  }
+}
+
+// M <moving> <left %> <right %> <left mph> <right mph> <ms since start> <fault>
+void piReport() {
+  bool moving = running || motors[0].now || motors[1].now;
+  char t[72], f[84];
+  snprintf(t, sizeof t, "M %d %d %d %.2f %.2f %lu %d", moving, motors[0].now, motors[1].now,
+           rate[0] / PPS_PER_MPH, rate[1] / PPS_PER_MPH, (unsigned long)millis(), fault);
+  Serial1.write((const uint8_t *)f, pilink::frame(f, sizeof f, t));
+}
+
+uint32_t piHeard = 0;  // the last intact command, 0 = none
+
+void piLoop() {
+  static pilink::Reader reader;
+  static uint32_t lastReport = 0;
+  while (Serial1.available()) {
+    pilink::Command c = reader.feed(Serial1.read());
+    if (c.kind == pilink::NOTHING) continue;
+    piHeard = millis();
+    piCommand(c);
+  }
+  if (millis() - lastReport < PI_REPORT_MS) return;
+  lastReport = millis();
+  piReport();
 }
 #endif
 
@@ -279,6 +337,9 @@ void status() {
     Serial.printf("%s: %lu pulses, %.1f/s = %.2f mph (asked %.2f)\n", motors[i].name,
                   (unsigned long)(pulses[i] - zeroAt[i]), rate[i], rate[i] / PPS_PER_MPH,
                   motors[i].want / PPS_PER_MPH);
+  if (piHeard) Serial.printf("Pi: last command %lu ms ago%s\n", (unsigned long)(millis() - piHeard),
+                             fault ? ", ignored until it lets go (no pulses)" : "");
+  else Serial.println("Pi: no command yet");
 #endif
   if (running) Serial.printf("stops in %ld ms unless repeated\n", (long)(runUntil - millis()));
 }
@@ -335,6 +396,7 @@ void setup() {
   timerAttachInterrupt(t, samplePulses, true);
   timerAlarmWrite(t, SAMPLE_US, true);
   timerAlarmEnable(t);
+  Serial1.begin(115200, SERIAL_8N1, PI_RX, PI_TX);
 #else
   for (Motor &m : motors) pinMode(m.pwm, OUTPUT);
   analogWriteRange(1000);
@@ -363,6 +425,7 @@ void loop() {
   }
   if (running && (int32_t)(millis() - runUntil) >= 0) easeOff("time up (repeat the command to keep going)");
 #if defined(ESP32)
+  piLoop();
   updateRate();
   static uint32_t lastHold = 0;
   if (millis() - lastHold >= HOLD_MS) {

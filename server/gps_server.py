@@ -10,6 +10,8 @@ has to be pip-installed on the Pi.
     python3 gps_server.py --sim           # fake cart walking the course
     python3 gps_server.py --sim --mock-trolley --trolley-speedup 4
                                           # plus a pretend self-driving trolley
+                                          # (the real cart's wheels: motorlink.py,
+                                          # used when /dev/golfmap-motor is there)
     python3 gps_server.py --port 8080
     python3 gps_server.py --sim --course office
                                           # another course from courses/<id>/
@@ -553,6 +555,8 @@ def main():
                     help="what the pretend remote presses when asked to send the cart to a marker")
     ap.add_argument("--remote-bridge", default=remote.BRIDGE_GLOB,
                     help=f"the radio bridge's serial device: paths or globs, space-separated, first match wins (default {remote.BRIDGE_GLOB})")
+    ap.add_argument("--motor", default="" if os.name == "nt" else "/dev/golfmap-motor",
+                    help="serial port of the motor controller (motor/); not used with --mock-trolley")
     ap.add_argument("--review", action="store_true",
                     help="enable the route review page and its API (PC only, not the Pi)")
     ap.add_argument("--log-dir", default=os.path.join(APP_DIR, "..", "logs"),
@@ -600,6 +604,12 @@ def main():
                                        os.path.abspath(args.log_dir), _get_fix,
                                        library=lib, library_only=args.library_only,
                                        remote_linked=lambda: _remote["link"].status()["state"] == "linked")
+
+    elif args.motor and remote.find_bridge(args.motor):  # the UART is on: pi/gpio-serial.sh
+        from motorlink import MotorTrolley
+        from trolley import TrolleyGate
+        _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor), None, None,
+                                       os.path.abspath(args.log_dir), _get_fix)
 
     start_remote(args)
     print(f"Serving {os.path.abspath(APP_DIR)} [{load_course()['name']}] on http://{args.bind}:{args.port}"

@@ -1,0 +1,175 @@
+"""The real cart's wheels: a trolley backend for TrolleyGate that talks to the
+motor controller (motor/, an ESP32-S3) over a UART on the Pi's header
+(/dev/golfmap-motor, set up by pi/gpio-serial.sh). The messages are in
+motor/README.md ("The link to the Pi"); keep in step with motor/src/pilink.h.
+
+Hand driving only, from the remote's joystick: the golfer steers by eye. The cart
+doesn't know which way it points and its GPS is metres off, so it can't drive
+itself anywhere, and the keep-out map can't stop it either.
+
+Two timers stop the wheels: here, DRIVE_TIMEOUT_S after the remote's last command;
+and in the motor controller, 0.6 s after the last one from here.
+"""
+import binascii
+import os
+import re
+import threading
+import time
+
+from remote import find_bridge, open_serial, read_lines
+
+PORT = "/dev/golfmap-motor"
+SEND_S = 0.1                # repeat a drive command this often
+COPIES = 5                  # of a stop or a let-go: the line may garble one
+DRIVE_TIMEOUT_S = 0.6       # the remote sends every 0.2 s while the stick is pushed
+HEARD_S = 1.0               # it reports every 0.2 s: silent this long = no contact
+FIX_STALE_S = 10.0
+REVERSE = 0.5               # of full speed
+TURN = 0.4                  # stick hard over: each wheel this much faster / slower
+FAULTS = {1: "a wheel isn't turning"}
+
+
+def frame(text):
+    """$<text>*<CRC-16, 4 hex digits>"""
+    return f"${text}*{binascii.crc_hqx(text.encode('ascii'), 0xFFFF):04X}\n".encode("ascii")
+
+
+def unframe(line):
+    """-> the text, or None if it isn't whole and intact."""
+    m = re.fullmatch(rb"\$([ -~]*)\*([0-9A-F]{4})", line.strip())
+    if not m or binascii.crc_hqx(m[1], 0xFFFF) != int(m[2], 16):
+        return None
+    return m[1].decode("ascii")
+
+
+def wheels(v, w):
+    """Stick (v forward, w right, -1 to 1) -> left, right in percent of full speed."""
+    if v < 0:
+        v *= REVERSE
+    left, right = v + w * TURN, v - w * TURN
+    k = 100 / max(1, abs(left), abs(right))   # too fast for one wheel: slow both, same curve
+    return round(left * k), round(right * k)
+
+
+class MotorTrolley:
+    hand_only = True         # TrolleyGate refuses every go-to
+
+    def __init__(self, fix, port=PORT):
+        self.fix, self.port = fix, port
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.fd = None
+        self.state, self.msg = "idle", "Ready"
+        self.heard, self.report = 0.0, None   # when it last reported, and what
+        self.want, self.last_drive = (0, 0), 0.0
+        self.ending = []                       # stops and let-gos still to send
+        for f in (self._read, self._write):
+            threading.Thread(target=f, daemon=True).start()
+
+    # ---- what TrolleyGate calls ------------------------------------------------------
+    def status(self):
+        with self.lock:
+            on = self._contact()
+            fix = self.fix() or {}
+            if time.time() - fix.get("t", 0) > FIX_STALE_S:
+                fix = {}
+            return {"lat": fix.get("lat"), "lon": fix.get("lon"), "heading": None,
+                    "state": self.state if on else "none",
+                    "msg": self.msg if on else "No contact with the motors",
+                    "label": None, "goal": None, "path": [], "eta_s": None, "battery": None,
+                    "mph": self.report["mph"] if on else None,
+                    "hand": True, "mock": False, "t": time.time()}
+
+    def goto(self, lat, lon, label, route=None):
+        return False, "The cart can't drive itself yet."
+
+    def heartbeat(self):
+        pass                  # the screen's: only matters to a cart driving itself
+
+    def stop(self, why):
+        with self.lock:
+            self._end("S", "stopped", why)
+
+    def drive(self, v, w):
+        with self.lock:
+            if not (v or w):
+                if self.state == "manual":
+                    self._end("D 0 0", "idle", "Ready")
+            elif self._contact():
+                self.ending = []
+                self.state, self.msg = "manual", "Driven from the remote"
+                self.want, self.last_drive = wheels(v, w), time.time()
+        self.wake.set()
+
+    # ---- the link --------------------------------------------------------------------
+    def _contact(self):
+        return time.time() - self.heard < HEARD_S
+
+    def _end(self, text, state, msg):
+        """Stop moving (lock held): S brakes at once, D 0 0 slows down first."""
+        self.want, self.ending = (0, 0), [text] * COPIES
+        self.state, self.msg = state, msg
+        self.wake.set()
+
+    def _next(self):
+        """The line to send now, or None (lock held). Quiet at rest, so the motor
+        controller can still be tried out from its own USB monitor."""
+        if self.state == "manual":
+            if not self._contact():
+                self._end("S", "stopped", "Stopped: lost contact with the motors")
+            elif time.time() - self.last_drive > DRIVE_TIMEOUT_S:
+                self._end("D 0 0", "stopped", "Stopped: lost contact with the remote")
+            else:
+                return "D %d %d" % self.want
+        return self.ending.pop() if self.ending else None
+
+    def _write(self):
+        while True:
+            self.wake.wait(SEND_S)
+            self.wake.clear()
+            with self.lock:
+                text = self._next()
+                if text and self.fd is not None:
+                    try:
+                        os.write(self.fd, frame(text))
+                    except OSError:
+                        pass          # _read notices and opens it again
+            time.sleep(0.02)          # at most 50 a second, however fast commands come
+
+    def _read(self):
+        while True:
+            path, fd = find_bridge(self.port), None
+            try:
+                if path:
+                    fd = open_serial(path)
+                    with self.lock:
+                        self.fd = fd
+                    for line in read_lines(fd, HEARD_S):
+                        if line:
+                            self._got(line)
+            except OSError:
+                pass
+            with self.lock:
+                self.fd = None
+            if fd is not None:
+                os.close(fd)
+            time.sleep(1)
+
+    def _got(self, line):
+        """A report: M <moving> <left %> <right %> <left mph> <right mph> <ms up> <fault>"""
+        f = (unframe(line) or "").split()
+        try:
+            if len(f) != 8 or f[0] != "M":
+                return
+            r = {"moving": f[1] == "1", "pct": (int(f[2]), int(f[3])),
+                 "mph": (float(f[4]), float(f[5])), "up": int(f[6]), "fault": int(f[7])}
+        except ValueError:
+            return
+        with self.lock:
+            old, self.report, self.heard = self.report, r, time.time()
+            if self.state != "manual":
+                return
+            if old and r["up"] < old["up"]:
+                self._end("S", "stopped", "Stopped: the motor controller restarted")
+            elif r["fault"]:
+                self._end("S", "stopped", f"Stopped: {FAULTS.get(r['fault'], 'motor fault')}")

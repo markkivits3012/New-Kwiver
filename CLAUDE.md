@@ -14,12 +14,12 @@ Python server. **The Pi has no internet on the course.**
 | Path | What |
 |---|---|
 | `app/` | Front end: `index.html`, `app.js` (map, holes, tees, next-hole prompt), `menus.js` (Menu / Score / Settings), `style.css` |
-| `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's link, through the radio bridge) |
+| `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's link, through the radio bridge), `trolley.py` (the gate every cart command passes), `motorlink.py` (the real wheels, over UART3) |
 | `remote/` | Handheld remote firmware (ESP32-S3, Arduino under PlatformIO); `PROTOCOL.md` is the wire format, keep it and `server/remote.py` in step; screens are LVGL in `src/ui.cpp`, check them with `remote/sim/render.py`; joystick rules in `src/stick.h`, `remote/sim/test_stick.py` |
 | `bridge/` | Radio bridge firmware (ESP32-S3 DevKitC-1 or C3, PlatformIO; wired to the Pi's UART2, USB for checks): ESP-NOW to the remote, whole messages to the Pi as serial lines; framing shared with the remote in `remote/include/espnow_link.h` |
-| `motor/` | Wheel motor controller firmware (ESP32-S3 DevKitC-1, or the NodeMCU/ESP8266 it was first tested on, + two ZS-X11H boards, PlatformIO); fails safe on its own (commands time out) |
+| `motor/` | Wheel motor controller firmware (ESP32-S3 DevKitC-1, or the NodeMCU/ESP8266 it was first tested on, + two ZS-X11H boards, PlatformIO); fails safe on its own (commands time out). Link to the Pi in `src/pilink.h`, keep it and `server/motorlink.py` in step; test both with `motor/sim/test_link.py` |
 | `courses/<id>/` | Every course except Tashua Knolls, which stays at the project root |
-| `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `pair-remote.sh`, `multitouch.sh` (two-finger touch), `gpio-serial.sh` (GPS on UART5, bridge on UART2), `golf-map.service` |
+| `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `pair-remote.sh`, `multitouch.sh` (two-finger touch), `gpio-serial.sh` (GPS on UART5, bridge on UART2, motor controller on UART3), `golf-map.service` |
 | `tools/` | Course building (`new_course.py`, `build_all.py`, `build_course.py`, fetchers), `make_update.py` (USB package) |
 | `builder/` | Kwiver Golf course admin site: PC-only web page with a shared course library in `builder/work/courses/` (build from OSM, preview, scorecard, keep-out areas, download/copy to repo). `map.js` draws courses; `cardreader.py` reads scorecard photos with Claude (optional `anthropic` SDK + `ANTHROPIC_API_KEY`, PC only); logos in `Images/`. May use the PC's internet, never runs on the Pi |
 | `website/` | Kwiver Golf website (kwivergolf.com): `website.py` (stdlib server: accounts by invitation, talks to the admin site with a site key) and `web/` (public page, owner area). Runs on the admin server, never on the Pi |

@@ -26,7 +26,7 @@ RestartSec=3
 # Least privilege: the server only reads /opt/tashua-golf-map, talks to gpsd,
 # writes its trolley command log to /var/lib/golf-map (StateDirectory), and
 # talks to the remote's radio bridge (an ESP32 wired to UART2, /dev/ttyAMA*,
-# or on USB, /dev/ttyACM*).
+# or on USB, /dev/ttyACM*) and the motor controller (UART3, /dev/ttyAMA*).
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

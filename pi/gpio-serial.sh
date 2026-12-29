@@ -1,16 +1,19 @@
 #!/bin/bash
-# The GPS and the remote's radio bridge on the Pi's GPIO header instead of USB
-# (the USB 3 ports' noise drowns the GPS). Both use UARTs on pins 27-40, chosen
-# when the old 5" screen covered pins 1-26 (the 7" DSI screen uses its ribbon
+# The GPS, the remote's radio bridge and the motor controller on the Pi's GPIO
+# header instead of USB (the USB 3 ports' noise drowns the GPS). The GPS and
+# bridge use pins 27-40, chosen when the old 5" screen covered pins 1-26 (the 7" DSI screen uses its ribbon
 # and leaves the whole header free):
 #
 #   GPS on UART5     GPS TX -> pin 33 (GPIO13)   GPS RX -> pin 32 (GPIO12)
 #                    GPS GND -> pin 34
 #   bridge on UART2  bridge TX -> pin 28 (GPIO1) bridge RX -> pin 27 (GPIO0)
 #                    bridge GND -> pin 30        (wiring: bridge/README.md)
+#   motors on UART3  S3 GPIO17 -> pin 29 (GPIO5) S3 GPIO18 -> pin 7 (GPIO4)
+#                    S3 GND -> pin 9             (wiring: motor/README.md)
 #
 # Grounds go to the Pi too, also when the 5 V comes from elsewhere. gpsd reads
-# /dev/gps-uart; the map server finds /dev/golfmap-bridge by itself.
+# /dev/gps-uart; the map server finds /dev/golfmap-bridge and /dev/golfmap-motor
+# by itself.
 #
 #   sudo bash pi/gpio-serial.sh
 #   sudo reboot
@@ -44,6 +47,7 @@ add_cfg() {
 echo "== $CFG"
 add_cfg "dtoverlay=uart5" "GPS on UART5 (pins 32/33)"
 add_cfg "dtoverlay=uart2" "radio bridge on UART2 (pins 27/28)"
+add_cfg "dtoverlay=uart3" "motor controller on UART3 (pins 7/29)"
 # Pins 27/28 are the HAT EEPROM's: at boot the firmware probes them for one,
 # which would put junk on the bridge's line.
 add_cfg "force_eeprom_read=0" "no HAT EEPROM probe on pins 27/28 (the bridge's)"
@@ -61,13 +65,15 @@ if grep -q '^dtoverlay=ads7846' "$CFG"; then
   fi
 fi
 
-echo "== /dev/gps-uart, /dev/golfmap-bridge ($RULE)"
+echo "== /dev/gps-uart, /dev/golfmap-bridge, /dev/golfmap-motor ($RULE)"
 # By the UART's address, not ttyAMAn: the numbering shifts with other UARTs.
 NEW='# Written by tashua-golf-map pi/gpio-serial.sh
 # UART5 (GPIO12/13): the GPS
 SUBSYSTEM=="tty", KERNELS=="fe201a00.serial", SYMLINK+="gps-uart", GROUP="dialout", MODE="0660"
 # UART2 (GPIO0/1): the remote'"'"'s radio bridge
-SUBSYSTEM=="tty", KERNELS=="fe201400.serial", SYMLINK+="golfmap-bridge", GROUP="dialout", MODE="0660"'
+SUBSYSTEM=="tty", KERNELS=="fe201400.serial", SYMLINK+="golfmap-bridge", GROUP="dialout", MODE="0660"
+# UART3 (GPIO4/5): the motor controller
+SUBSYSTEM=="tty", KERNELS=="fe201600.serial", SYMLINK+="golfmap-motor", GROUP="dialout", MODE="0660"'
 if [ -f "$RULE" ] && [ "$(cat "$RULE")" = "$NEW" ]; then
   echo "   unchanged"
 else
@@ -99,9 +105,9 @@ fi
 
 sync  # config.txt and the udev rules on disk before the reboot this asks for
 
-for d in /dev/gps-uart /dev/golfmap-bridge; do
+for d in /dev/gps-uart /dev/golfmap-bridge /dev/golfmap-motor; do
   [ -e "$d" ] && echo "$d -> $(readlink -f "$d")"
 done
-if [ "$REBOOT" = 1 ] || [ ! -e /dev/gps-uart ] || [ ! -e /dev/golfmap-bridge ]; then
+if [ "$REBOOT" = 1 ] || [ ! -e /dev/gps-uart ] || [ ! -e /dev/golfmap-bridge ] || [ ! -e /dev/golfmap-motor ]; then
   echo "Reboot to switch the UARTs on: sudo reboot"
 fi

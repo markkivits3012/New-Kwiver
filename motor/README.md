@@ -4,7 +4,8 @@ Drives the cart's two hoverboard wheels. An ESP32-S3 DevKitC-1 (the same board
 as the radio bridge; the NodeMCU/ESP8266 it was first tested with still builds)
 sits between the Pi and two ZS-X11H brushless motor boards, so the wheels stop on their own if
 the Pi or the link fails: every drive command lasts 3 s at most unless it's
-repeated. For now it's driven from the PC's serial monitor; the Pi comes later.
+repeated (0.6 s from the Pi). The Pi drives it from the remote's joystick over
+three wires on its header; the PC's serial monitor still works, for the bench.
 
 **Milestone 1:** both wheels forward from the serial monitor, wheels off the
 ground.
@@ -132,6 +133,49 @@ leave it unconnected).
 - Test with a supply that can give **5 A or more**: at 800 mA the motor only
   hummed.
 
+## The link to the Pi
+
+A UART on GPIO pins, no USB on either side:
+
+| Pi | S3 | |
+|---|---|---|
+| pin 7 (GPIO4) | GPIO18 (RX) | Pi sends |
+| pin 29 (GPIO5) | GPIO17 (TX) | S3 sends |
+| pin 9 (GND) | GND | |
+
+Switch the Pi's pins on once: `sudo bash pi/gpio-serial.sh && sudo reboot`. The map
+server finds `/dev/golfmap-motor` when it starts. 115200 baud, one message a line,
+each with a checksum (`$<text>*<CRC-16/CCITT, 4 hex digits>`); a line that isn't
+whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
+[`../server/motorlink.py`](../server/motorlink.py) must stay in step.
+
+| Message | |
+|---|---|
+| `D <left> <right>` | Pi: each wheel, -100 to 100 percent of full speed, + forward; every 0.1 s while driving. `D 0 0` = let go: slow down, then brake |
+| `S` | Pi: stop and brake now |
+| `M <moving> <left %> <right %> <left mph> <right mph> <ms since start> <fault>` | S3, every 0.2 s: the real power, measured speeds; fault 1 = a powered wheel gave no pulses, and it won't move until let go |
+
+- **It stops by itself 0.6 s after the Pi's last command**, whatever the reason. The
+  Pi stops it 0.6 s after the remote's last command.
+- The Pi says nothing at rest, so commands typed in the USB monitor work
+  meanwhile. `STATUS` shows when the Pi last sent a command.
+- **100 means `PI_FULL_PCT`, 20% power** (about 1.2 mph with the wheels off the
+  ground). That is plain power: slower uphill, faster down. Once **both** hall wires are
+  connected, set `PI_HOLDS_SPEED` to true in `src/main.cpp`: 100 is then
+  `PI_FULL_MPH`, held.
+- Back is half speed; the stick hard over turns the cart on the spot (left and
+  right wheels opposite ways).
+- **Hand driving only.** The cart doesn't know its heading and its GPS is metres
+  off, so it can't drive itself, and **the map's keep-out areas don't stop it**: whoever
+  holds the stick has to.
+
+**The stick runs both wheels, so finish the right wheel first** (its brake transistor:
+BRAKE about 4.4 V at rest), check `R 10` and `F 10` from the monitor, then try the stick
+with the wheels off the ground.
+
+Test the whole link on a PC, the real firmware against the Pi's real code (needs
+ziglang): `python motor/sim/test_link.py`.
+
 ## Build, flash, drive
 
 Same PlatformIO setup as the remote (see WORKLOG.md for the Windows details).
@@ -171,6 +215,6 @@ slow to a stop. **Other wheels:** change `WHEEL_IN`, the distance around in inch
 ## Not done yet
 
 - Distance travelled from the hall pulses (odometry).
-- The Pi sending commands over USB, and the remote's STOP stopping the wheels.
+- The link to the Pi on the real boards (only tested on the PC so far).
 - Power from the battery on the cart (needs a buck converter rated for 60 V in;
   the plan is in [`../WIRING.md`](../WIRING.md), "Power").

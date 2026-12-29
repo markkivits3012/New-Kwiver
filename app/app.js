@@ -414,7 +414,7 @@
       uctx.lineWidth = 2.5; uctx.strokeStyle = "#fff"; uctx.stroke();
       if (yards) tag(String(yd(dist(o, t))), s.x, s.y - 22);
     }
-    if (trolley) {
+    if (trolley && !trolley.hand) {
       if (trolley.path.length > 1) line(drape(trolley.path.map(proj)), 3, "#ffa53b", [10, 6]);
       const s = P(proj([trolley.lat, trolley.lon]));
       if (s) {
@@ -634,7 +634,7 @@
 
   // Trolley: planned path, goal ring, and an arrow pointing where it's heading.
   function drawTrolley() {
-    if (!trolley) return;
+    if (!trolley || trolley.hand) return; // hand-driven: it is the cart, and the GPS dot shows that
     const T = trolley;
     if (T.path.length > 1) {
       path(T.path.map(proj), false);
@@ -801,12 +801,14 @@
     if (!location.protocol.startsWith("http") || !window.EventSource) return;
     const es = new EventSource("/api/trolley");
     es.onmessage = e => {
-      const first = !trolley;
-      trolley = JSON.parse(e.data);
+      const first = !trolley, T = JSON.parse(e.data);
+      if (first && T.state === "none") return; // motors never heard: none on this cart, as far as we know
+      trolley = T;
       trolleyAt = Date.now();
       followAsk(trolley.ask);
       if (first) {
         $("trolleybar").hidden = false;
+        if (T.hand) for (const b of document.querySelectorAll("#tbtns [data-target]")) b.hidden = true;
         document.body.classList.add("has-trolley");
         if (!flight && !videoOn) wholeHole(); // make room for the bar
       }
@@ -833,10 +835,10 @@
     const lost = Date.now() - trolleyAt > TROLLEY_STALE_MS;
     const T = trolley;
     let text = lost ? "No contact with the trolley"
-      : T.msg + (T.eta_s != null ? ` · ${Math.max(1, Math.round(T.eta_s / 60))} min` : "") + ` · ${T.battery}%`;
+      : T.msg + (T.eta_s != null ? ` · ${Math.max(1, Math.round(T.eta_s / 60))} min` : "") + (T.battery != null ? ` · ${T.battery}%` : "");
     if (note && Date.now() < note.until) text = note.text;
-    $("ttext").textContent = (T.mock ? "Mock trolley: " : "Trolley: ") + text;
-    $("tdot").className = lost ? "lost" : T.state;
+    $("ttext").textContent = (T.mock ? "Mock trolley: " : T.hand ? "Cart: " : "Trolley: ") + text;
+    $("tdot").className = lost || T.state === "none" ? "lost" : T.state;
     for (const b of document.querySelectorAll("#tbtns .tbtn:not(.stop)")) b.disabled = lost;
   }
 
@@ -1025,7 +1027,7 @@
     if (flight) { stopFlyover(); gesture = { kind: "done" }; return; } // any touch skips the flyover
     if (fingers.size === 2) return gesture && gesture.kind === "done" ? undefined : grab("zoom");
     const g = gesture = { kind: "tap", from: canvasAt(e.clientX, e.clientY), pts: [[e.clientX, e.clientY, 0]], t0: e.timeStamp };
-    if (trolley) setTimeout(() => {
+    if (trolley && !trolley.hand) setTimeout(() => {
       if (gesture !== g || g.moved) return; // lifted, dragged or pinched by now
       gesture = { kind: "done" };           // letting go is not a tap
       holdSpot(view.toWorld(g.from.x, g.from.y));

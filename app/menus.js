@@ -485,9 +485,10 @@
       ? `${row("Link", rstate)}<p class="note">The remote talks to the cart through a small ESP32 wired to the Pi's pins 27/28; check its wires and power (see bridge/README.md).</p>`
       : `${row("Link", rstate)}${row("Last seen", rseen)}${row("Remote GPS", rgps)}${row("From cart", rgap)}${row("Battery", R.bat != null ? `${R.bat}%` : "–")}`;
     const T = A.trolley();
-    const trolley = T ? `<div class="card"><div class="cardhead"><i class="sdot ${T.lost ? "bad" : "ok"}"></i>Trolley</div>
-      ${row("Link", T.lost ? "No contact" : T.mock ? "Mock (testing)" : "Connected")}
-      ${T.lost ? "" : row("Doing", esc(T.msg)) + row("Battery", `${T.battery}%`)}</div>` : "";
+    const tlost = T && (T.lost || T.state === "none");
+    const trolley = T ? `<div class="card"><div class="cardhead"><i class="sdot ${tlost ? "bad" : "ok"}"></i>${T.hand ? "Motors" : "Trolley"}</div>
+      ${row("Link", tlost ? "No contact" : T.mock ? "Mock (testing)" : "Connected")}
+      ${tlost ? "" : row("Doing", esc(T.msg)) + (T.battery != null ? row("Battery", `${T.battery}%`) : "")}</div>` : "";
     return `<div class="cols">
       <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${dot}"></i>GPS</div>
         ${row("Status", state)}${row("Satellites", sats)}${row("Accuracy", acc)}${row("Last fix", age)}${row("Position", pos)}</div>

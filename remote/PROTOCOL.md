@@ -189,9 +189,11 @@ fresh `seq`: stopping is always safe, so a replayed `stop` can do no harm.
   `drive` until a `0, 0` or 0.6 s without one. The remote does the same on its
   side, also when the link drops or no answer comes for 1 s, and when the
   link comes up with the stick already pushed (`src/stick.h`).
-- Speed is capped at 70 % of the trolley's walking pace (half that in reverse).
-- It won't drive into keep-out ground (greens, tees, bunkers, water, off the
-  course), but it may drive out of it.
+- The real cart (`server/motorlink.py`): full stick is the motor controller's set
+  limit, half that in reverse. **The keep-out map doesn't stop it**: its GPS is
+  metres off. It refuses every `goto`.
+- The PC's mock trolley: 70 % of walking pace (half in reverse), and it won't drive
+  into keep-out ground (greens, tees, bunkers, water, off the course), only out.
 - A planned move (Next tee from the screen or the remote), driving or still being
   planned, is cancelled by a `drive`; manual driving is cancelled by STOP or a new planned move.
 - The audit log gets one line when manual driving starts, not one per message.

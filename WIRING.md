@@ -1,8 +1,8 @@
-# Wiring: Pi, radio bridge, GPS, power
+# Wiring: Pi, motor controller, radio bridge, GPS, power
 
 What's wired to the Pi's header in the cart's enclosure. The 7" DSI screen
 plugs into the Pi's display connector (power, picture and touch on one ribbon),
-so the header carries only the Pi's 5 V, the bridge and the GPS. The bridge and GPS sit on pins 27-34, chosen when
+so the header carries only the Pi's 5 V, the motor controller, the bridge and the GPS. The bridge and GPS sit on pins 27-34, chosen when
 the old 5" screen covered pins 1-26.
 
 ![Wiring diagram](wiring.svg)
@@ -41,6 +41,21 @@ An ESP32-C3 SuperMini instead: pin 27 to GPIO20 (RX), pin 28 to GPIO21 (TX).
 On the Pi it's `/dev/golfmap-bridge`, 115200 baud. More in
 [bridge/README.md](bridge/README.md).
 
+## Motor controller (ESP32-S3 DevKitC-1) on UART3
+
+| Pi | Motor controller | |
+|---|---|---|
+| pin 7 (GPIO4, UART3 TX) | GPIO18 (RX) | Pi sends |
+| pin 29 (GPIO5, UART3 RX) | GPIO17 (TX) | motor controller sends |
+| pin 9 (GND) | GND | |
+| | 5V, GND | from the 5 V supply |
+
+No USB on either side: the same S3 pins as the bridge, but **its own board**. On the
+Pi it's `/dev/golfmap-motor`, 115200 baud. Keep these three wires short, twisted
+together, and away from the motors' thick phase wires. **Never let a motor board's
+minus lead come loose with the battery on:** its current would return through
+this ground and the Pi. The rest is in [motor/README.md](motor/README.md).
+
 ## GPS (Beitian BK-880) on UART5
 
 | Pi | GPS | |
@@ -70,8 +85,8 @@ DSI screen is connected.
 | 1 | 3V3 | 2 | in use: 5 V in |
 | 3 | GPIO2 (I2C1 SDA) | 4 | 5V |
 | 5 | GPIO3 (I2C1 SCL) | 6 | in use: ground |
-| 7 | GPIO4 | 8 | GPIO14 (UART0 TX) |
-| 9 | GND | 10 | GPIO15 (UART0 RX) |
+| 7 | in use: motor controller | 8 | GPIO14 (UART0 TX) |
+| 9 | in use: motor controller GND | 10 | GPIO15 (UART0 RX) |
 | 11 | GPIO17 | 12 | GPIO18 |
 | 13 | GPIO27 | 14 | GND |
 | 15 | GPIO22 | 16 | GPIO23 |
@@ -80,7 +95,7 @@ DSI screen is connected.
 | 21 | GPIO9 (SPI0 MISO) | 22 | GPIO25 |
 | 23 | GPIO11 (SPI0 SCLK) | 24 | GPIO8 (SPI0 CE0) |
 | 25 | GND | 26 | GPIO7 (SPI0 CE1) |
-| 29 | GPIO5 | 31 | GPIO6 |
+| 29 | in use: motor controller | 31 | GPIO6 |
 | 35 | GPIO19 | 36 | GPIO16 |
 | 37 | GPIO26 | 38 | GPIO20 |
 | 39 | GND | 40 | GPIO21 |
@@ -92,7 +107,7 @@ there, so don't hang heavy loads on them.
 
 ## Rules
 
-- **All grounds joined**: Pi, bridge, GPS and the 5 V supply. Without it no
+- **All grounds joined**: Pi, motor controller, bridge, GPS and the 5 V supply. Without it no
   data gets through (Dec 6: a bridge on its own supply, silent until its ground
   met the Pi's).
 - **TX goes to RX.** Swapping a pair back is harmless.

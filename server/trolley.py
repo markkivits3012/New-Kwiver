@@ -1,5 +1,5 @@
 """Trolley commands: the safety gate every command passes through, and a mock
-trolley for testing on a PC until Mark's ROS trolley is connected.
+trolley for testing on a PC. The real cart's wheels are in motorlink.py.
 
 The gate is the only way a command reaches a trolley. It:
   - accepts only "stop" and "goto" with a known target,
@@ -18,9 +18,9 @@ Hold-to-drive from the handheld remote (drive()) skips the goal checks: the
 golfer steers by eye. The backend stops it within DRIVE_TIMEOUT_S of the last
 drive command, and refuses to drive into keep-out ground.
 
-A real trolley backend (ROS, later) needs the same five methods as
-MockTrolley: status(), goto(lat, lon, label, route), stop(why), heartbeat(),
-drive(v, w).
+A trolley backend needs the same five methods as MockTrolley: status(),
+goto(lat, lon, label, route), stop(why), heartbeat(), drive(v, w). One with
+hand_only = True (motorlink.py) is never sent anywhere: keepout may be None.
 """
 import datetime
 import json
@@ -48,7 +48,8 @@ class TrolleyGate:
                  remote_linked=None):
         self.t = backend
         self.k = keepout
-        self.spots = Spots(keepout, course)
+        self.spots = Spots(keepout, course) if keepout else None
+        self.hand_only = getattr(backend, "hand_only", False)
         self.library = library            # RouteLibrary, or None
         self.library_only = library_only  # refuse named moves with no approved route
         self.golfer_fix = golfer_fix
@@ -187,6 +188,8 @@ class TrolleyGate:
                     self.drive_off = True
                     self.t.stop(f"Stopped from the {by}")
                 ok, msg = True, "Stopped."
+            elif self.hand_only:
+                raise ValueError("The cart can't drive itself yet: use the joystick.")
             elif cmd == "check":  # the finger is still on the map: may it go there?
                 try:
                     return True, {"yd": self._spot(body, status)[2]}
@@ -248,7 +251,7 @@ class TrolleyGate:
             if v or w:
                 pushed = now - self.last_push < LET_GO_S
                 self.last_push = now
-                if pushed and (self.drive_off or before["state"] == "stopped"):
+                if pushed and (self.drive_off or before["state"] in ("stopped", "none")):
                     self.drive_off = True
                     return
                 self.stops += 1

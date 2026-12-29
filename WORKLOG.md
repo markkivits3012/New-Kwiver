@@ -864,8 +864,8 @@ only 3 A.
   let go first: in the remote (`src/stick.h`) and in the Pi's gate
   (`TrolleyGate.drive`), which used to start moving again under a held stick.
   Tested on the PC (stick rules, screen switching, signed messages to the mock
-  trolley). Flashed Dec 29; the screen works on the remote. **The Pi's half isn't on
-  the Pi yet, and no real cart has been driven** (the Pi has no trolley, so the
+  trolley). Flashed Dec 29; the screen works on the remote. The Pi's half is on
+  the Pi since 13:00 (8e0f70b). **No real cart has been driven** (the Pi has no trolley, so the
   remote says *No trolley*). Before a real cart: solid joystick wires (a
   broken one can read as a push), and decide whether a pocket bump may drive.
 - **Dec 8: joystick wired to the remote** (KY-023 type; X GPIO2, Y GPIO3, click

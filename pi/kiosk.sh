@@ -8,6 +8,10 @@ mkdir -p "$HOME/.cache"
 exec >"$HOME/.cache/golfmap-kiosk.log" 2>&1
 echo "$(date) kiosk starting (WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} DISPLAY=${DISPLAY:-})"
 
+# the Kwiver logo over the desktop until the browser opens (set up by pi/boot-splash.sh)
+SPLASH=/usr/local/share/golfmap-splash
+[ -f "$SPLASH/cover.py" ] && python3 "$SPLASH/cover.py" "$SPLASH/kwiver-boot.png" &
+
 for i in $(seq 1 60); do
   curl -fs -o /dev/null "$URL" && break
   sleep 1

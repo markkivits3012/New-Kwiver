@@ -4,6 +4,16 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Kwiver logo at startup, Dec 29 2026 (written, not run on the Pi yet)
+
+- `sudo bash pi/boot-splash.sh` then reboot: rainbow off, our logo from the
+  kernel, Plymouth, wallpaper, and a cover (`pi/splash/cover.py`, started by
+  `kiosk.sh`) until Chromium opens. `--undo` reverses it. No internet needed.
+- Tested on a copy of the Pi's boot files (install, re-run, undo, logo missing);
+  the cover was shown on the Pi's screen. **Not tested: a real start.** Copy the
+  SD card first. Look for gaps between the stages, and how soon the logo shows.
+- Motors wait for the S8050s and 10 uF capacitors (not here yet).
+
 ## PICK UP HERE (motors): both wheels running on the new boards, Dec 26 2026
 
 - **Two new ZS-X11H V2 boards, nothing soldered on them.** Speed goes to each

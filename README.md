@@ -61,6 +61,11 @@ sun). It's remembered. The 3D view and 3D flyovers still use the photo.
   "3 wood · aim 230"), else the pin. None is shown inside 20 yd.
 - **Tap the map:** yards from the cart to that spot and from the spot to the pin.
   Tap the marker again to clear it.
+- **Pinch the map:** two fingers apart zoom in (about as close as the photo stays
+  clear), together zoom out (to see the holes around). Once zoomed, drag with one
+  finger to move. **Whole hole** goes back, and so does changing holes or playing a
+  flyover. Not in the 3D view. On a new Pi, run `bash pi/multitouch.sh` once first
+  (see [BUILDING.md](BUILDING.md)).
 - **Aim targets** (white rings) show yards from the cart.
 - **Arrows:** change hole by hand. When the cart reaches the next hole's tee
   (within 25 m of a tee box), a banner asks **Switch to hole N?**. **Not now**
@@ -220,6 +225,7 @@ python server/gps_server.py --sim --review       # then open http://127.0.0.1:80
 | `tools/new_course.py`, `tools/build_all.py` | Start a course from OSM; build all its data in one go |
 | `builder/`, `tools/import_course.py`, `server/coursepack.py` | Course admin site (PC only): library, preview, scorecards, keep-out areas; import its course files; the `.zip` format |
 | `app/touchtest.html`, `pi/set-touch.sh` | Touch calibration page and the script that applies it |
+| `pi/multitouch.sh` | Two-finger touch for pinch zoom (`--undo`, `--check`) |
 | `pi/set-course.sh` | Picks the course the Pi shows |
 | `pi/gpio-serial.sh` | GPS and radio bridge on the GPIO header instead of USB (the USB 3 ports' noise drowns the GPS): GPS on UART5 (pins 32/33/34, `/dev/gps-uart` for gpsd, at 115200 baud; another speed: `sudo GPS_BAUD=9600 bash pi/gpio-serial.sh`), bridge on UART2 (pins 27/28/30, `/dev/golfmap-bridge`) |
 | `tools/make_test_course.py` | Builds a made-up test course from `courses/<id>/course-def.json` |

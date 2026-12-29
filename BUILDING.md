@@ -301,3 +301,7 @@ If taps land in the wrong spot:
 4. Open the touch test again. It should say the touch is accurate. If not,
    repeat (each fix builds on the last). `sudo bash pi/set-touch.sh reset`
    undoes it.
+
+**Pinch doesn't zoom?** Raspberry Pi OS turns touches into mouse clicks, which have
+one pointer. Run `bash pi/multitouch.sh` (no sudo) once on each Pi; it takes effect
+at once. `--check` shows the setting, `--undo` puts it back.

@@ -99,7 +99,7 @@
 
   // Where a press really was, for jittery resistive screens: every sample while
   // the finger is down, minus the first 40 ms of contact (the noisiest), median.
-  // Same as steadyTap() in app.js, so calibration measures what the app will see.
+  // Same as a tap on the map in app.js, so calibration measures what the app will see.
   let pts = null, t0 = 0;
   const add = e => {
     for (const q of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]))

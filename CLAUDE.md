@@ -19,7 +19,7 @@ Python server. **The Pi has no internet on the course.**
 | `bridge/` | Radio bridge firmware (ESP32-S3 DevKitC-1 or C3, PlatformIO; wired to the Pi's UART2, USB for checks): ESP-NOW to the remote, whole messages to the Pi as serial lines; framing shared with the remote in `remote/include/espnow_link.h` |
 | `motor/` | Wheel motor controller firmware (ESP32-S3 DevKitC-1, or the NodeMCU/ESP8266 it was first tested on, + two ZS-X11H boards, PlatformIO); fails safe on its own (commands time out) |
 | `courses/<id>/` | Every course except Tashua Knolls, which stays at the project root |
-| `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `pair-remote.sh`, `gpio-serial.sh` (GPS on UART5, bridge on UART2), `golf-map.service` |
+| `pi/` | `install.sh`, `update.sh`, `kiosk.sh`, `kiosk-setup.sh`, `set-course.sh`, `pair-remote.sh`, `multitouch.sh` (two-finger touch), `gpio-serial.sh` (GPS on UART5, bridge on UART2), `golf-map.service` |
 | `tools/` | Course building (`new_course.py`, `build_all.py`, `build_course.py`, fetchers), `make_update.py` (USB package) |
 | `builder/` | Kwiver Golf course admin site: PC-only web page with a shared course library in `builder/work/courses/` (build from OSM, preview, scorecard, keep-out areas, download/copy to repo). `map.js` draws courses; `cardreader.py` reads scorecard photos with Claude (optional `anthropic` SDK + `ANTHROPIC_API_KEY`, PC only); logos in `Images/`. May use the PC's internet, never runs on the Pi |
 | `website/` | Kwiver Golf website (kwivergolf.com): `website.py` (stdlib server: accounts by invitation, talks to the admin site with a site key) and `web/` (public page, owner area). Runs on the admin server, never on the Pi |

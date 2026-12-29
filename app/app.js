@@ -20,6 +20,10 @@
   const LIVE3D_UP_M = 28;          // ...and this high, looking toward the pin
   const LIVE3D_AIM = 0.7;          // looking at this fraction of the way to the pin
 
+  const ZOOM_OUT = 0.5;            // pinch: at most this much wider than the whole hole...
+  const ZOOM_IN = 6;               // ...and this close, in px per meter (the photo has about 3)
+  const DRAG_PX = 14;              // one finger moving this far drags a zoomed map, less is a tap
+
   // ---- projection: lat/lon -> local meters (east, north) around the course --
   const ref = C.outline.length ? C.outline : C.holes[0].line;
   const lat0 = ref.reduce((s, p) => s + p[0], 0) / ref.length;
@@ -109,6 +113,7 @@
   let tap = null;        // world point the user tapped
   let cam = null;        // what's on screen now
   let view = null;       // transform for cam
+  let zoomed = false;    // the golfer pinched or dragged the map; "Whole hole" is showing
   let flight = null;     // running 2D flyover: {legs, i, t0}
   let videoOn = false;   // a recorded flyover clip is loading or playing
   let videoToken = 0;    // bumps on every start/stop so stale video events are ignored
@@ -181,6 +186,13 @@
     view = makeView(cam);
   }
 
+  function setZoomed(on) { zoomed = on; $("wholehole").hidden = !on; }
+  function wholeHole() {
+    setZoomed(false);
+    if (gesture) gesture = { kind: "done" }; // fingers still down don't carry over
+    setCam(fitCam(holes[idx]));
+  }
+
   // ---- flyover ---------------------------------------------------------------------
   function lerpCam(a, b, k) {
     let dh = (b.hdg - a.hdg) % (2 * Math.PI);
@@ -200,6 +212,7 @@
   // otherwise the 2D replay of the KML tour.
   function startFlyover() {
     stopVideo();
+    setZoomed(false);
     if (!(window.FLYOVERS || []).includes(holes[idx].no)) return startTour(); // no clip for this hole
     const token = ++videoToken;
     const fallback = () => { if (token === videoToken) { stopVideo(); startTour(); } };
@@ -241,7 +254,7 @@
     if (videoOn) stopVideo();
     if (mode3d === "fly") { flight3d = null; show3d(null); }
     $("flyoverlabel").textContent = "Flyover";
-    setCam(fitCam(holes[idx]));
+    wholeHole();
     render();
   }
 
@@ -692,7 +705,7 @@
     flight = null;
     if (videoOn) stopVideo();
     if (mode3d === "fly") { flight3d = null; show3d(null); }
-    setCam(fitCam(holes[idx]));
+    wholeHole();
     render();
     if (AUTO_FLYOVER) startFlyover();
   }
@@ -779,7 +792,7 @@
       if (first) {
         $("trolleybar").hidden = false;
         document.body.classList.add("has-trolley");
-        if (!flight && !videoOn) setCam(fitCam(holes[idx])); // make room for the bar
+        if (!flight && !videoOn) wholeHole(); // make room for the bar
       }
       updateTrolleyBar();
       if (!flight && !videoOn) draw();
@@ -858,47 +871,94 @@
     map3d.height = ui3d.height = canvas.height;
     if (v3d) v3d.resize();
     if (flight) return stopFlyover(); // the tour's legs were sized for the old screen
-    setCam(fitCam(holes[idx]));
+    wholeHole();
     render();
   }
 
-  // Where a press really was, for jittery resistive screens: every sample while
-  // the finger is down, minus the first 40 ms of contact (the noisiest), median.
-  function steadyTap(el, onDown, fn) {
-    let pts = null, t0 = 0;
-    const add = e => {
-      for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]))
-        pts.push([c.clientX, c.clientY, e.timeStamp - t0]);
-    };
-    el.addEventListener("pointerdown", e => {
-      if (onDown(e) === false) { pts = null; return; }
-      pts = []; t0 = e.timeStamp; add(e);
-      el.setPointerCapture(e.pointerId);
-    });
-    el.addEventListener("pointermove", e => { if (pts) add(e); });
-    el.addEventListener("pointerup", e => {
-      if (!pts) return;
-      add(e);
-      const settled = pts.filter(p => p[2] >= 40);
-      const use = settled.length ? settled : pts;
-      const med = k => use.map(p => p[k]).sort((a, b) => a - b)[use.length >> 1];
-      pts = null;
-      fn(med(0), med(1));
-    });
-    el.addEventListener("pointercancel", () => { pts = null; });
-  }
-
-  steadyTap(canvas, () => {
-    if (flight) { stopFlyover(); return false; } // any touch skips the flyover
-  }, (x, y) => {
+  // Fingers on the map. Two: zoom and move. One: move, once zoomed; otherwise a
+  // tap, which measures to that point. The camera holds the world points that were
+  // under the fingers when they landed (no turning: the hole stays tee-up).
+  const fingers = new Map();   // pointerId -> {x, y} in canvas pixels
+  let gesture = null;          // {kind: "tap" | "move" | "zoom" | "done", ...}
+  const canvasAt = (x, y) => {
     const r = canvas.getBoundingClientRect();
-    const sx = (x - r.left) * canvas.width / r.width;
-    const sy = (y - r.top) * canvas.height / r.height;
-    const w = view.toWorld(sx, sy);
-    // tapping the same marker again clears it
-    tap = tap && dist(view.toScreen(tap), { x: sx, y: sy }) < 30 ? null : w;
-    render();
+    return { x: (x - r.left) * canvas.width / r.width, y: (y - r.top) * canvas.height / r.height };
+  };
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  function grab(kind) {
+    const [a, b] = fingers.values(), at = kind === "zoom" ? mid(a, b) : a;
+    gesture = { kind, held: view.toWorld(at.x, at.y), s0: cam.s, d0: b ? Math.max(dist(a, b), 20) : 0 };
+  }
+  // put world point `held` under screen point `at`, at scale s, near enough to the hole
+  function moveCam(held, at, s) {
+    const fit = fitCam(holes[idx]);
+    s = Math.max(fit.s * ZOOM_OUT, Math.min(Math.max(ZOOM_IN, fit.s * 2), s));
+    const v = makeView({ ...fit, s });
+    const w = v.toWorld(at.x, at.y);   // what's there with the hole centered
+    const local = makeView({ ...fit, ay: 0, s: 1 });
+    const c = local.toScreen({ x: fit.c.x + held.x - w.x, y: fit.c.y + held.y - w.y });
+    const o = local.toScreen(fit.c), rx = canvas.width / 2 / fit.s, ry = canvas.height / 2 / fit.s;
+    const keep = (k, m, r) => Math.max(m - r, Math.min(m + r, k));
+    setCam({ ...fit, s, c: local.toWorld(keep(c.x, o.x, rx), keep(c.y, o.y, ry)) });
+    setZoomed(true);
+  }
+  let frame = 0;
+  function follow() {
+    frame = 0;
+    if (!gesture || !fingers.size || flight || videoOn || mode3d) return;
+    const [a, b] = fingers.values();
+    if (gesture.kind === "zoom" && b) moveCam(gesture.held, mid(a, b), gesture.s0 * dist(a, b) / gesture.d0);
+    else if (gesture.kind === "move") moveCam(gesture.held, a, gesture.s0);
+    else return;
+    draw();
+  }
+
+  canvas.addEventListener("pointerdown", e => {
+    if (fingers.size >= 2) return;
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, canvasAt(e.clientX, e.clientY));
+    if (flight) { stopFlyover(); gesture = { kind: "done" }; return; } // any touch skips the flyover
+    if (fingers.size === 2) return gesture && gesture.kind === "done" ? undefined : grab("zoom");
+    gesture = { kind: "tap", from: canvasAt(e.clientX, e.clientY), pts: [[e.clientX, e.clientY, 0]], t0: e.timeStamp };
   });
+  canvas.addEventListener("pointermove", e => {
+    if (!fingers.has(e.pointerId) || !gesture) return;
+    const p = canvasAt(e.clientX, e.clientY);
+    fingers.set(e.pointerId, p);
+    if (gesture.kind === "tap") {
+      for (const c of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]))
+        gesture.pts.push([c.clientX, c.clientY, e.timeStamp - gesture.t0]);
+      if (zoomed && dist(p, gesture.from) > DRAG_PX) grab("move");
+    }
+    if (!frame) frame = requestAnimationFrame(follow); // once per picture, however fast events come
+  });
+  function lift(e, cancelled) {
+    if (!fingers.has(e.pointerId)) return;
+    if (frame) { cancelAnimationFrame(frame); follow(); }
+    fingers.delete(e.pointerId);
+    const g = gesture;
+    if (g && g.kind === "zoom" && fingers.size) {
+      // back at about the whole hole: snap to it
+      if (Math.abs(cam.s / fitCam(holes[idx]).s - 1) < 0.06) { wholeHole(); draw(); }
+      else grab("move");
+    }
+    if (fingers.size) return;
+    gesture = null;
+    if (!g || g.kind !== "tap" || cancelled) return;
+    // Where the press really was, for jittery resistive screens: every sample while
+    // the finger is down, minus the first 40 ms of contact (the noisiest), median.
+    g.pts.push([e.clientX, e.clientY, e.timeStamp - g.t0]);
+    const settled = g.pts.filter(p => p[2] >= 40), use = settled.length ? settled : g.pts;
+    const med = k => use.map(p => p[k]).sort((a, b) => a - b)[use.length >> 1];
+    const at = canvasAt(med(0), med(1));
+    // tapping the same marker again clears it
+    tap = tap && dist(view.toScreen(tap), at) < 30 ? null : view.toWorld(at.x, at.y);
+    render();
+  }
+  canvas.addEventListener("pointerup", e => lift(e, false));
+  canvas.addEventListener("pointercancel", e => lift(e, true));
+
   // Buttons fire on release, wherever the finger ended up. A "click" is dropped
   // if the finger drifts while pressed, which resistive touch screens do all the time.
   function onTap(el, fn) {
@@ -911,6 +971,7 @@
   onTap($("next"), () => setHole(idx + 1));
   onTap($("flyover"), () => (flight || videoOn || mode3d === "fly" ? stopFlyover() : startFlyover()));
   onTap($("view3d"), toggle3d);
+  onTap($("wholehole"), () => { wholeHole(); render(); });
   ui3d.addEventListener("pointerdown", () => (mode3d === "fly" ? stopFlyover() : toggle3d())); // tap 3D to leave it
   video.addEventListener("pointerdown", () => stopFlyover()); // tap the clip to skip it
   $("tstop").addEventListener("pointerdown", stopTrolley);  // on touch-down: no waiting for release

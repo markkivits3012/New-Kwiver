@@ -12,8 +12,11 @@ what's next). Details belong in the docs it links to; keep this short.
 - Also fixed: a STOP that came while a route was being planned (Next tee and Green
   too) was overridden when the planning finished. Now STOP wins.
 - Tested on the PC only: the screen with the mock trolley and remote, the rules, the
-  remote's screen code. **Not flashed to the remote, not on the Pi.** The Pi has no
-  trolley, so there the hold stays hidden until a real one is connected.
+  remote's screen code. On the Pi since 11:13 (b8a4e66; the remote
+  still links), but it has no trolley, so there the hold stays hidden until a real
+  one is connected. The remote has the new firmware
+  (flashed Dec 29, links fine); its question is untested on the real screen, as
+  only a cart can bring it up.
 - The remote doesn't buzz: no buzzer pin is set up in `remote/src/board.h`.
 - Before a real cart drives itself: Pi -> motor speed commands, better positioning
   (RTK), a heading at standstill, obstacle sensing, a physical emergency stop.

@@ -40,8 +40,15 @@ what's next). Details belong in the docs it links to; keep this short.
   fully powered off both show the logo and open the map. If the Pi ever won't
   start: SD card in a PC, `cmdline.txt.before-splash` over `cmdline.txt`, with
   ` plymouth.enable=0` added to its line.
-- **The Pi reports low voltage** at every start and in use (`vcgencmd
-  get_throttled` = 0x50005): check its 5 V supply and cable.
+- **Low voltage: gone after reseating wires** (Dec 29, 09:29). Every start that
+  morning had warnings within a minute; now `0x0` over 11 minutes including a
+  2-minute Flyover, CPU at 1500 MHz. Probably a poor connection; which one isn't
+  known. If it's back: measure at A and B in [WIRING.md](WIRING.md)'s diagram,
+  pins 2 and 6 first.
+- **GPS was silent: its wire had come loose**, reseated, data again (no satellites
+  indoors). Quick test for a dead line: `pinctrl set 13 pd; pinctrl get 13` (`lo` =
+  nothing connected or no power), then `pinctrl set 13 pu`. Bridge and remote fine.
+- `wiring.svg` redrawn: the Pi's 5 V on pins 2/6, pin positions, where to measure.
 - Motors wait for the S8050s and 10 uF capacitors (not here yet).
 
 ## PICK UP HERE (motors): both wheels running on the new boards, Dec 26 2026

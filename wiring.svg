@@ -1,132 +1,213 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 700" font-family="Segoe UI, Arial, sans-serif" font-size="13">
-<rect width="900" height="700" fill="#ffffff"/>
-<text x="450" y="30" text-anchor="middle" font-size="18" font-weight="600" fill="#24292f">Kwiver cart: Pi, radio bridge and GPS wiring</text>
-<text x="450" y="50" text-anchor="middle" fill="#57606a">Data lines are 3.3 V on every board: wire them straight. TX always goes to RX.</text>
-<rect x="340" y="66" width="220" height="482" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
-<text x="450" y="84" text-anchor="middle" font-weight="600" fill="#24292f">Raspberry Pi 4 header</text>
-<rect x="350" y="92" width="200" height="20" rx="3" fill="#d0d7de"/>
-<text x="450" y="106" text-anchor="middle" font-size="12" fill="#24292f">pins 1-26: free (screen on the DSI ribbon)</text>
-<rect x="350" y="118" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
-<text x="360" y="135" font-weight="600" fill="#24292f">27</text>
-<text x="390" y="135" fill="#24292f">GPIO0</text>
-<text x="542" y="135" text-anchor="end" fill="#24292f">UART2 TX</text>
-<rect x="350" y="148" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
-<text x="360" y="165" font-weight="600" fill="#24292f">28</text>
-<text x="390" y="165" fill="#24292f">GPIO1</text>
-<text x="542" y="165" text-anchor="end" fill="#24292f">UART2 RX</text>
-<rect x="350" y="178" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="195" font-weight="600" fill="#24292f">29</text>
-<text x="390" y="195" fill="#24292f">GPIO5</text>
-<text x="542" y="195" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="208" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
-<text x="360" y="225" font-weight="600" fill="#24292f">30</text>
-<text x="390" y="225" fill="#24292f">GND</text>
-<text x="542" y="225" text-anchor="end" fill="#24292f">ground</text>
-<rect x="350" y="238" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="255" font-weight="600" fill="#24292f">31</text>
-<text x="390" y="255" fill="#24292f">GPIO6</text>
-<text x="542" y="255" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="268" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
-<text x="360" y="285" font-weight="600" fill="#24292f">32</text>
-<text x="390" y="285" fill="#24292f">GPIO12</text>
-<text x="542" y="285" text-anchor="end" fill="#24292f">UART5 TX</text>
-<rect x="350" y="298" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
-<text x="360" y="315" font-weight="600" fill="#24292f">33</text>
-<text x="390" y="315" fill="#24292f">GPIO13</text>
-<text x="542" y="315" text-anchor="end" fill="#24292f">UART5 RX</text>
-<rect x="350" y="328" width="200" height="24" rx="3" fill="#ffffff" stroke="#8c959f"/>
-<text x="360" y="345" font-weight="600" fill="#24292f">34</text>
-<text x="390" y="345" fill="#24292f">GND</text>
-<text x="542" y="345" text-anchor="end" fill="#24292f">ground</text>
-<rect x="350" y="358" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="375" font-weight="600" fill="#24292f">35</text>
-<text x="390" y="375" fill="#24292f">GPIO19</text>
-<text x="542" y="375" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="388" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="405" font-weight="600" fill="#24292f">36</text>
-<text x="390" y="405" fill="#24292f">GPIO16</text>
-<text x="542" y="405" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="418" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="435" font-weight="600" fill="#24292f">37</text>
-<text x="390" y="435" fill="#24292f">GPIO26</text>
-<text x="542" y="435" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="448" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="465" font-weight="600" fill="#24292f">38</text>
-<text x="390" y="465" fill="#24292f">GPIO20</text>
-<text x="542" y="465" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="478" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="495" font-weight="600" fill="#24292f">39</text>
-<text x="390" y="495" fill="#24292f">GND</text>
-<text x="542" y="495" text-anchor="end" fill="#8c959f">free</text>
-<rect x="350" y="508" width="200" height="24" rx="3" fill="#eaeef2" stroke="#8c959f"/>
-<text x="360" y="525" font-weight="600" fill="#24292f">40</text>
-<text x="390" y="525" fill="#24292f">GPIO21</text>
-<text x="542" y="525" text-anchor="end" fill="#8c959f">free</text>
-<rect x="40" y="66" width="200" height="290" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
-<text x="140.0" y="88" text-anchor="middle" font-weight="600" fill="#24292f">Radio bridge</text>
-<text x="140.0" y="105" text-anchor="middle" font-size="12" fill="#57606a">ESP32-S3 DevKitC-1</text>
-<text x="232" y="135" text-anchor="end" fill="#24292f">GPIO18 (RX)</text>
-<text x="232" y="165" text-anchor="end" fill="#24292f">GPIO17 (TX)</text>
-<text x="232" y="225" text-anchor="end" fill="#24292f">GND</text>
-<polyline points="240,130 350,130" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
-<circle cx="240" cy="130" r="4" fill="#1f6feb"/>
-<circle cx="350" cy="130" r="4" fill="#1f6feb"/>
-<text x="295" y="123" text-anchor="middle" font-size="12" fill="#1f6feb">Pi sends</text>
-<polyline points="240,160 350,160" fill="none" stroke="#1a7f37" stroke-width="2.5"/>
-<circle cx="240" cy="160" r="4" fill="#1a7f37"/>
-<circle cx="350" cy="160" r="4" fill="#1a7f37"/>
-<text x="295" y="176" text-anchor="middle" font-size="12" fill="#1a7f37">bridge sends</text>
-<polyline points="240,220 350,220" fill="none" stroke="#24292f" stroke-width="2.5"/>
-<circle cx="240" cy="220" r="4" fill="#24292f"/>
-<circle cx="350" cy="220" r="4" fill="#24292f"/>
-<text x="295" y="213" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
-<text x="54" y="262" font-size="12" fill="#57606a">Not TX/RX (GPIO43/44):</text>
-<text x="54" y="278" font-size="12" fill="#57606a">those are the USB chip's.</text>
-<text x="54" y="298" font-size="12" fill="#57606a">Antenna on before power.</text>
-<text x="98" y="345" text-anchor="start" fill="#24292f">5V</text>
-<text x="168" y="345" text-anchor="start" fill="#24292f">GND</text>
-<rect x="660" y="216" width="200" height="220" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
-<text x="760.0" y="238" text-anchor="middle" font-weight="600" fill="#24292f">GPS</text>
-<text x="760.0" y="255" text-anchor="middle" font-size="12" fill="#57606a">Beitian BK-880, 115200 baud</text>
-<text x="668" y="285" text-anchor="start" fill="#24292f">RX</text>
-<text x="668" y="315" text-anchor="start" fill="#24292f">TX</text>
-<text x="668" y="345" text-anchor="start" fill="#24292f">GND</text>
-<polyline points="550,280 660,280" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
-<circle cx="550" cy="280" r="4" fill="#1f6feb"/>
-<circle cx="660" cy="280" r="4" fill="#1f6feb"/>
-<text x="605" y="273" text-anchor="middle" font-size="12" fill="#1f6feb">Pi sends</text>
-<polyline points="550,310 660,310" fill="none" stroke="#1a7f37" stroke-width="2.5"/>
-<circle cx="550" cy="310" r="4" fill="#1a7f37"/>
-<circle cx="660" cy="310" r="4" fill="#1a7f37"/>
-<text x="605" y="326" text-anchor="middle" font-size="12" fill="#1a7f37">GPS sends</text>
-<polyline points="550,340 660,340" fill="none" stroke="#24292f" stroke-width="2.5"/>
-<circle cx="550" cy="340" r="4" fill="#24292f"/>
-<circle cx="660" cy="340" r="4" fill="#24292f"/>
-<text x="605" y="356" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
-<text x="674" y="376" font-size="12" fill="#57606a">SDA / SCL (compass):</text>
-<text x="674" y="392" font-size="12" fill="#57606a">not connected, ends insulated.</text>
-<text x="732" y="425" text-anchor="end" fill="#24292f">GND</text>
-<text x="802" y="425" text-anchor="end" fill="#24292f">VCC</text>
-<rect x="385" y="590" width="130" height="80" rx="8" fill="#fff8c5" stroke="#24292f" stroke-width="1.5"/>
-<text x="450" y="612" text-anchor="middle" font-weight="600" fill="#24292f">5 V supply</text>
-<text x="450" y="630" text-anchor="middle" font-size="12" fill="#57606a">enclosure</text>
-<text x="392" y="614" font-size="12" fill="#cf222e"> </text>
-<polyline points="90,356 90,610 385,610" fill="none" stroke="#cf222e" stroke-width="2.5"/>
-<circle cx="90" cy="356" r="4" fill="#cf222e"/>
-<circle cx="385" cy="610" r="4" fill="#cf222e"/>
-<text x="240" y="603" text-anchor="middle" font-size="12" fill="#cf222e">5 V</text>
-<polyline points="160,356 160,650 385,650" fill="none" stroke="#24292f" stroke-width="2.5"/>
-<circle cx="160" cy="356" r="4" fill="#24292f"/>
-<circle cx="385" cy="650" r="4" fill="#24292f"/>
-<text x="270" y="643" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
-<polyline points="810,436 810,610 515,610" fill="none" stroke="#cf222e" stroke-width="2.5"/>
-<circle cx="810" cy="436" r="4" fill="#cf222e"/>
-<circle cx="515" cy="610" r="4" fill="#cf222e"/>
-<text x="660" y="603" text-anchor="middle" font-size="12" fill="#cf222e">5 V</text>
-<polyline points="740,436 740,650 515,650" fill="none" stroke="#24292f" stroke-width="2.5"/>
-<circle cx="740" cy="436" r="4" fill="#24292f"/>
-<circle cx="515" cy="650" r="4" fill="#24292f"/>
-<text x="630" y="643" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
-<text x="450" y="570" text-anchor="middle" font-size="12" fill="#57606a">The Pi has its own 5 V 3 A supply (USB-C).</text>
-<text x="450" y="586" text-anchor="middle" font-size="12" fill="#57606a">All grounds are joined: Pi, bridge, GPS, supply.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 720" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1240" height="720" fill="#ffffff"/>
+<text x="620.0" y="28" text-anchor="middle" font-size="18" font-weight="600" fill="#24292f">Kwiver cart: Pi, radio bridge, GPS and 5 V wiring</text>
+<text x="620.0" y="48" text-anchor="middle" font-size="13" fill="#57606a">Data lines are 3.3 V on every board: wire them straight. TX always goes to RX. All grounds are joined.</text>
+<rect x="340" y="66" width="220" height="386" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="450.0" y="88" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">Raspberry Pi 4 (pins in use)</text>
+<text x="450.0" y="105" text-anchor="middle" font-size="12" fill="#57606a"></text>
+<rect x="350" y="105" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="123" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">2</text>
+<text x="392" y="123" text-anchor="start" font-size="13" fill="#24292f">5V</text>
+<text x="540" y="123" text-anchor="end" font-size="13" fill="#24292f">power in</text>
+<rect x="350" y="143" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="161" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">6</text>
+<text x="392" y="161" text-anchor="start" font-size="13" fill="#24292f">GND</text>
+<text x="540" y="161" text-anchor="end" font-size="13" fill="#24292f">ground</text>
+<rect x="350" y="219" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="237" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">27</text>
+<text x="392" y="237" text-anchor="start" font-size="13" fill="#24292f">GPIO0</text>
+<text x="540" y="237" text-anchor="end" font-size="13" fill="#24292f">UART2 TX</text>
+<rect x="350" y="257" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="275" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">28</text>
+<text x="392" y="275" text-anchor="start" font-size="13" fill="#24292f">GPIO1</text>
+<text x="540" y="275" text-anchor="end" font-size="13" fill="#24292f">UART2 RX</text>
+<rect x="350" y="295" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="313" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">30</text>
+<text x="392" y="313" text-anchor="start" font-size="13" fill="#24292f">GND</text>
+<text x="540" y="313" text-anchor="end" font-size="13" fill="#24292f">ground</text>
+<rect x="350" y="333" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="351" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">32</text>
+<text x="392" y="351" text-anchor="start" font-size="13" fill="#24292f">GPIO12</text>
+<text x="540" y="351" text-anchor="end" font-size="13" fill="#24292f">UART5 TX</text>
+<rect x="350" y="371" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="389" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">33</text>
+<text x="392" y="389" text-anchor="start" font-size="13" fill="#24292f">GPIO13</text>
+<text x="540" y="389" text-anchor="end" font-size="13" fill="#24292f">UART5 RX</text>
+<rect x="350" y="409" width="200" height="26" rx="3" fill="#ffffff" stroke="#8c959f"/>
+<text x="360" y="427" text-anchor="start" font-size="13" font-weight="600" fill="#24292f">34</text>
+<text x="392" y="427" text-anchor="start" font-size="13" fill="#24292f">GND</text>
+<text x="540" y="427" text-anchor="end" font-size="13" fill="#24292f">ground</text>
+<rect x="40" y="172" width="200" height="270" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="140.0" y="194" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">Radio bridge</text>
+<text x="140.0" y="211" text-anchor="middle" font-size="12" fill="#57606a">ESP32-S3 DevKitC-1</text>
+<text x="230" y="237" text-anchor="end" font-size="13" fill="#24292f">GPIO18 (RX)</text>
+<text x="230" y="275" text-anchor="end" font-size="13" fill="#24292f">GPIO17 (TX)</text>
+<text x="230" y="313" text-anchor="end" font-size="13" fill="#24292f">GND</text>
+<polyline points="240,232 350,232" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="240" cy="232" r="4.5" fill="#1f6feb"/>
+<circle cx="350" cy="232" r="4.5" fill="#1f6feb"/>
+<text x="290" y="225" text-anchor="middle" font-size="12" fill="#1f6feb">Pi sends</text>
+<polyline points="240,270 350,270" fill="none" stroke="#1a7f37" stroke-width="2.5"/>
+<circle cx="240" cy="270" r="4.5" fill="#1a7f37"/>
+<circle cx="350" cy="270" r="4.5" fill="#1a7f37"/>
+<text x="290" y="263" text-anchor="middle" font-size="12" fill="#1a7f37">bridge sends</text>
+<polyline points="240,308 350,308" fill="none" stroke="#24292f" stroke-width="2.5"/>
+<circle cx="240" cy="308" r="4.5" fill="#24292f"/>
+<circle cx="350" cy="308" r="4.5" fill="#24292f"/>
+<text x="290" y="301" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
+<text x="54" y="342" text-anchor="start" font-size="12" fill="#57606a">Not the pins marked TX/RX.</text>
+<text x="54" y="359" text-anchor="start" font-size="12" fill="#57606a">Antenna on before power.</text>
+<text x="90" y="432" text-anchor="middle" font-size="13" fill="#24292f">5V</text>
+<text x="160" y="432" text-anchor="middle" font-size="13" fill="#24292f">GND</text>
+<rect x="650" y="286" width="190" height="202" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="745.0" y="308" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">GPS</text>
+<text x="745.0" y="325" text-anchor="middle" font-size="12" fill="#57606a">Beitian BK-880, 115200 baud</text>
+<text x="660" y="351" text-anchor="start" font-size="13" fill="#24292f">RX</text>
+<text x="660" y="389" text-anchor="start" font-size="13" fill="#24292f">TX</text>
+<text x="660" y="427" text-anchor="start" font-size="13" fill="#24292f">GND</text>
+<polyline points="550,346 650,346" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="550" cy="346" r="4.5" fill="#1f6feb"/>
+<circle cx="650" cy="346" r="4.5" fill="#1f6feb"/>
+<text x="600" y="339" text-anchor="middle" font-size="12" fill="#1f6feb">Pi sends</text>
+<polyline points="550,384 650,384" fill="none" stroke="#1a7f37" stroke-width="2.5"/>
+<circle cx="550" cy="384" r="4.5" fill="#1a7f37"/>
+<circle cx="650" cy="384" r="4.5" fill="#1a7f37"/>
+<text x="600" y="377" text-anchor="middle" font-size="12" fill="#1a7f37">GPS sends</text>
+<polyline points="550,422 650,422" fill="none" stroke="#24292f" stroke-width="2.5"/>
+<circle cx="550" cy="422" r="4.5" fill="#24292f"/>
+<circle cx="650" cy="422" r="4.5" fill="#24292f"/>
+<text x="600" y="415" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
+<text x="710" y="381" text-anchor="start" font-size="12" fill="#57606a">SDA / SCL: not</text>
+<text x="710" y="397" text-anchor="start" font-size="12" fill="#57606a">connected, insulated</text>
+<text x="720" y="478" text-anchor="middle" font-size="13" fill="#24292f">GND</text>
+<text x="800" y="478" text-anchor="middle" font-size="13" fill="#24292f">VCC</text>
+<rect x="375" y="520" width="150" height="138" rx="8" fill="#fff8c5" stroke="#24292f" stroke-width="1.5"/>
+<text x="450.0" y="542" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">5 V supply</text>
+<text x="450.0" y="559" text-anchor="middle" font-size="12" fill="#57606a"></text>
+<text x="450" y="562" text-anchor="middle" font-size="12" fill="#57606a">MW MDR-40-5</text>
+<text x="450" y="578" text-anchor="middle" font-size="12" fill="#57606a">5 V, 5 A</text>
+<polyline points="160,442 160,548 375,548" fill="none" stroke="#24292f" stroke-width="2.5"/>
+<circle cx="160" cy="442" r="4.5" fill="#24292f"/>
+<circle cx="375" cy="548" r="4.5" fill="#24292f"/>
+<text x="268" y="541" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
+<polyline points="90,442 90,578 375,578" fill="none" stroke="#cf222e" stroke-width="2.5"/>
+<circle cx="90" cy="442" r="4.5" fill="#cf222e"/>
+<circle cx="375" cy="578" r="4.5" fill="#cf222e"/>
+<text x="268" y="571" text-anchor="middle" font-size="12" fill="#cf222e">5 V</text>
+<polyline points="720,488 720,548 525,548" fill="none" stroke="#24292f" stroke-width="2.5"/>
+<circle cx="720" cy="488" r="4.5" fill="#24292f"/>
+<circle cx="525" cy="548" r="4.5" fill="#24292f"/>
+<text x="620" y="541" text-anchor="middle" font-size="12" fill="#24292f">ground</text>
+<polyline points="800,488 800,578 525,578" fill="none" stroke="#cf222e" stroke-width="2.5"/>
+<circle cx="800" cy="488" r="4.5" fill="#cf222e"/>
+<circle cx="525" cy="578" r="4.5" fill="#cf222e"/>
+<text x="620" y="571" text-anchor="middle" font-size="12" fill="#cf222e">5 V</text>
+<polyline points="550,156 862,156 862,608 525,608" fill="none" stroke="#24292f" stroke-width="5"/>
+<circle cx="550" cy="156" r="4.5" fill="#24292f"/>
+<circle cx="525" cy="608" r="4.5" fill="#24292f"/>
+<text x="700" y="601" text-anchor="middle" font-size="12" fill="#24292f">Pi ground: 18-20 AWG</text>
+<polyline points="550,118 884,118 884,638 525,638" fill="none" stroke="#cf222e" stroke-width="5"/>
+<circle cx="550" cy="118" r="4.5" fill="#cf222e"/>
+<circle cx="525" cy="638" r="4.5" fill="#cf222e"/>
+<text x="700" y="631" text-anchor="middle" font-size="12" fill="#cf222e">Pi 5 V: 18-20 AWG, short</text>
+<circle cx="562" cy="623" r="11" fill="#fff8c5" stroke="#24292f" stroke-width="1.5"/>
+<text x="562" y="627.5" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">A</text>
+<circle cx="610" cy="137.0" r="11" fill="#fff8c5" stroke="#24292f" stroke-width="1.5"/>
+<text x="610" y="141.5" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">B</text>
+<text x="630" y="142.0" text-anchor="start" font-size="12" fill="#57606a">measure red to black</text>
+<text x="450" y="676" text-anchor="middle" font-size="12" fill="#24292f">Low voltage: with the map running, measure at A, then at B. A low: the supply. A fine but B lower by more than 0.1-0.2 V: the Pi's two thick</text>
+<text x="450" y="694" text-anchor="middle" font-size="12" fill="#24292f">wires or their ends. The Pi complains below about 4.6 V; aim for 5.0-5.1 V at B.</text>
+<rect x="910" y="66" width="310" height="590" rx="8" fill="#f6f8fa" stroke="#24292f" stroke-width="1.5"/>
+<text x="1065.0" y="88" text-anchor="middle" font-size="13" font-weight="600" fill="#24292f">Where they are on the Pi</text>
+<text x="1065.0" y="105" text-anchor="middle" font-size="12" fill="#57606a">seen from above, pin 1 end at the top</text>
+<rect x="1048" y="128" width="52" height="484" rx="4" fill="#d0d7de" stroke="#8c959f"/>
+<circle cx="1062" cy="142" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="145.5" text-anchor="middle" font-size="9.5" fill="#8c959f">1</text>
+<circle cx="1086" cy="142" r="9" fill="#cf222e" stroke="#8c959f"/>
+<text x="1086" y="145.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">2</text>
+<text x="1104" y="146.5" text-anchor="start" font-size="12" font-weight="600" fill="#cf222e">supply 5 V</text>
+<circle cx="1062" cy="166" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="169.5" text-anchor="middle" font-size="9.5" fill="#8c959f">3</text>
+<circle cx="1086" cy="166" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="169.5" text-anchor="middle" font-size="9.5" fill="#8c959f">4</text>
+<circle cx="1062" cy="190" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="193.5" text-anchor="middle" font-size="9.5" fill="#8c959f">5</text>
+<circle cx="1086" cy="190" r="9" fill="#24292f" stroke="#8c959f"/>
+<text x="1086" y="193.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">6</text>
+<text x="1104" y="194.5" text-anchor="start" font-size="12" font-weight="600" fill="#24292f">supply ground</text>
+<circle cx="1062" cy="214" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="217.5" text-anchor="middle" font-size="9.5" fill="#8c959f">7</text>
+<circle cx="1086" cy="214" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="217.5" text-anchor="middle" font-size="9.5" fill="#8c959f">8</text>
+<circle cx="1062" cy="238" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="241.5" text-anchor="middle" font-size="9.5" fill="#8c959f">9</text>
+<circle cx="1086" cy="238" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="241.5" text-anchor="middle" font-size="9.5" fill="#8c959f">10</text>
+<circle cx="1062" cy="262" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="265.5" text-anchor="middle" font-size="9.5" fill="#8c959f">11</text>
+<circle cx="1086" cy="262" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="265.5" text-anchor="middle" font-size="9.5" fill="#8c959f">12</text>
+<circle cx="1062" cy="286" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="289.5" text-anchor="middle" font-size="9.5" fill="#8c959f">13</text>
+<circle cx="1086" cy="286" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="289.5" text-anchor="middle" font-size="9.5" fill="#8c959f">14</text>
+<circle cx="1062" cy="310" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="313.5" text-anchor="middle" font-size="9.5" fill="#8c959f">15</text>
+<circle cx="1086" cy="310" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="313.5" text-anchor="middle" font-size="9.5" fill="#8c959f">16</text>
+<circle cx="1062" cy="334" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="337.5" text-anchor="middle" font-size="9.5" fill="#8c959f">17</text>
+<circle cx="1086" cy="334" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="337.5" text-anchor="middle" font-size="9.5" fill="#8c959f">18</text>
+<circle cx="1062" cy="358" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="361.5" text-anchor="middle" font-size="9.5" fill="#8c959f">19</text>
+<circle cx="1086" cy="358" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="361.5" text-anchor="middle" font-size="9.5" fill="#8c959f">20</text>
+<circle cx="1062" cy="382" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="385.5" text-anchor="middle" font-size="9.5" fill="#8c959f">21</text>
+<circle cx="1086" cy="382" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="385.5" text-anchor="middle" font-size="9.5" fill="#8c959f">22</text>
+<circle cx="1062" cy="406" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="409.5" text-anchor="middle" font-size="9.5" fill="#8c959f">23</text>
+<circle cx="1086" cy="406" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="409.5" text-anchor="middle" font-size="9.5" fill="#8c959f">24</text>
+<circle cx="1062" cy="430" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="433.5" text-anchor="middle" font-size="9.5" fill="#8c959f">25</text>
+<circle cx="1086" cy="430" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="433.5" text-anchor="middle" font-size="9.5" fill="#8c959f">26</text>
+<circle cx="1062" cy="454" r="9" fill="#1f6feb" stroke="#8c959f"/>
+<text x="1062" y="457.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">27</text>
+<text x="1044" y="458.5" text-anchor="end" font-size="12" font-weight="600" fill="#1f6feb">bridge 18</text>
+<circle cx="1086" cy="454" r="9" fill="#1a7f37" stroke="#8c959f"/>
+<text x="1086" y="457.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">28</text>
+<text x="1104" y="458.5" text-anchor="start" font-size="12" font-weight="600" fill="#1a7f37">bridge 17</text>
+<circle cx="1062" cy="478" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="481.5" text-anchor="middle" font-size="9.5" fill="#8c959f">29</text>
+<circle cx="1086" cy="478" r="9" fill="#24292f" stroke="#8c959f"/>
+<text x="1086" y="481.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">30</text>
+<text x="1104" y="482.5" text-anchor="start" font-size="12" font-weight="600" fill="#24292f">bridge GND</text>
+<circle cx="1062" cy="502" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="505.5" text-anchor="middle" font-size="9.5" fill="#8c959f">31</text>
+<circle cx="1086" cy="502" r="9" fill="#1f6feb" stroke="#8c959f"/>
+<text x="1086" y="505.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">32</text>
+<text x="1104" y="506.5" text-anchor="start" font-size="12" font-weight="600" fill="#1f6feb">GPS RX</text>
+<circle cx="1062" cy="526" r="9" fill="#1a7f37" stroke="#8c959f"/>
+<text x="1062" y="529.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">33</text>
+<text x="1044" y="530.5" text-anchor="end" font-size="12" font-weight="600" fill="#1a7f37">GPS TX</text>
+<circle cx="1086" cy="526" r="9" fill="#24292f" stroke="#8c959f"/>
+<text x="1086" y="529.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff">34</text>
+<text x="1104" y="530.5" text-anchor="start" font-size="12" font-weight="600" fill="#24292f">GPS GND</text>
+<circle cx="1062" cy="550" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="553.5" text-anchor="middle" font-size="9.5" fill="#8c959f">35</text>
+<circle cx="1086" cy="550" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="553.5" text-anchor="middle" font-size="9.5" fill="#8c959f">36</text>
+<circle cx="1062" cy="574" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="577.5" text-anchor="middle" font-size="9.5" fill="#8c959f">37</text>
+<circle cx="1086" cy="574" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="577.5" text-anchor="middle" font-size="9.5" fill="#8c959f">38</text>
+<circle cx="1062" cy="598" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1062" y="601.5" text-anchor="middle" font-size="9.5" fill="#8c959f">39</text>
+<circle cx="1086" cy="598" r="9" fill="#ffffff" stroke="#8c959f"/>
+<text x="1086" y="601.5" text-anchor="middle" font-size="9.5" fill="#8c959f">40</text>
+<text x="1065" y="636" text-anchor="middle" font-size="12" fill="#57606a">Even numbers: the board's outside edge</text>
 </svg>

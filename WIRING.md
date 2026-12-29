@@ -2,10 +2,28 @@
 
 What's wired to the Pi's header in the cart's enclosure. The 7" DSI screen
 plugs into the Pi's display connector (power, picture and touch on one ribbon),
-so the whole header is free. The bridge and GPS sit on pins 27-34, chosen when
+so the header carries only the Pi's 5 V, the bridge and the GPS. The bridge and GPS sit on pins 27-34, chosen when
 the old 5" screen covered pins 1-26.
 
 ![Wiring diagram](wiring.svg)
+
+## The Pi's power
+
+From the enclosure's 5 V supply (MW MDR-40-5, 5 V 5 A), not USB-C:
+
+| Pi | 5 V supply | |
+|---|---|---|
+| pin 2 (5V) | + | 18-20 AWG, short, crimped ends |
+| pin 6 (GND) | - | the same |
+
+**Check the polarity before switching on:** these pins skip the fuse on the USB-C
+socket, and don't feed the Pi from both at once.
+
+**Low voltage?** With the map running, measure at the supply's terminals, then
+between the ends at pins 2 and 6. Supply low: adjust or replace it. Supply fine but
+the Pi end lower by more than 0.1-0.2 V: those two wires or their ends. Aim for
+5.0-5.1 V at the Pi; it complains below about 4.6 V. A loose pin 6 also pushes the
+Pi's current through the thin GPS and bridge grounds.
 
 ## Radio bridge (ESP32-S3 DevKitC-1) on UART2
 
@@ -46,9 +64,9 @@ DSI screen is connected.
 
 | Pin | | Pin | |
 |---|---|---|---|
-| 1 | 3V3 | 2 | 5V |
+| 1 | 3V3 | 2 | in use: 5 V in |
 | 3 | GPIO2 (I2C1 SDA) | 4 | 5V |
-| 5 | GPIO3 (I2C1 SCL) | 6 | GND |
+| 5 | GPIO3 (I2C1 SCL) | 6 | in use: ground |
 | 7 | GPIO4 | 8 | GPIO14 (UART0 TX) |
 | 9 | GND | 10 | GPIO15 (UART0 RX) |
 | 11 | GPIO17 | 12 | GPIO18 |

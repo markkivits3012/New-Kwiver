@@ -858,10 +858,19 @@ only 3 A.
   instead" below. The Pi sends that distance as `cg` in the `ack`. Tested with a
   scripted remote on the simulator; flashed and on the Pi Dec 11. **Not yet
   seen on the remote:** it needs a cart GPS fix, and the drive a real cart.
+- **Dec 29: joystick drive screen built.** Any push opens Drive over
+  any screen and drives with that push; back to the screen before 4 s after
+  letting go. After STOP, a lost link or the cart stopping itself, the stick must be
+  let go first: in the remote (`src/stick.h`) and in the Pi's gate
+  (`TrolleyGate.drive`), which used to start moving again under a held stick.
+  Tested on the PC (stick rules, screen switching, signed messages to the mock
+  trolley). Flashed Dec 29; the screen works on the remote. **The Pi's half isn't on
+  the Pi yet, and no real cart has been driven** (the Pi has no trolley, so the
+  remote says *No trolley*). Before a real cart: solid joystick wires (a
+  broken one can read as a push), and decide whether a pocket bump may drive.
 - **Dec 8: joystick wired to the remote** (KY-023 type; X GPIO2, Y GPIO3, click
   GPIO17, on 3V3). Both axes and the click checked with the `JOY` serial command
-  (wiring and readings in remote/README.md). **Nothing drives the cart from it
-  yet**: next is a drive screen that sends `drive` (PROTOCOL.md).
+  (wiring and readings in remote/README.md). Drives since Dec 29, above.
 - **Nov 23: the link moves from Wi-Fi to ESP-NOW through a radio bridge.**
   The Pi's Wi-Fi chip couldn't hold the remote either way round: as a client
   its joins timed out (remote's LOG: "pi joined", "pi left" 4 s later, over and

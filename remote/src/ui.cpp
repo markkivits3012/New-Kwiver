@@ -8,6 +8,8 @@
 //            cart more than GREEN_FAR_M from the green it shows a flag and asks
 //            about this hole's green instead, with "Hole N tee instead" too
 //   Follow   not built yet
+//   Drive    opens by itself when the joystick is pushed, over any screen, and goes
+//            back to that screen DRIVE_BACK_MS after the stick is let go
 // STOP is on every screen and acts on touch-down; everything else on release.
 // The status line (link, battery) shows on Home only.
 // Buttons get a top-lit gradient, a light top edge and a drop shadow, and sink
@@ -28,6 +30,8 @@ static const uint32_t RESEND_MS = 2000;   // not on the Pi's card yet: send it a
 static const uint32_t GIVE_UP_MS = 30000; // still not there: say it wasn't saved
 static const int GREEN_FAR_M = 30;         // the cart this far from the green: offer the green
 
+static const uint32_t DRIVE_BACK_MS = 4000; // stick let go this long: back to the screen before
+
 struct Tone { uint32_t top, bottom, edge; };
 static const Tone T_SCORE = {0x3A8BF0, 0x15459A, 0x9CC6FF};
 static const Tone T_FOLLOW = {0x5A6570, 0x30373E, 0x8E9AA6};
@@ -40,7 +44,7 @@ static const uint32_t BG_TOP = 0x16281E, BG_BOTTOM = 0x050907, WHITE = 0xFFFFFF,
                       GOLD = 0xFFCC00, ORANGE = 0xFF8A2A;
 LV_FONT_DECLARE(font_score);  // the big digits: fonts/make_score_font.py
 
-static lv_obj_t *scr[5];
+static lv_obj_t *scr[6];
 static UiScreen cur = UI_HOME;
 static lv_obj_t *status;                                       // on the top layer: every screen
 static lv_obj_t *scoreSub, *gpsSub, *nextSub;                  // home
@@ -48,6 +52,9 @@ static lv_obj_t *sHole, *sPar, *sSum, *sNum, *sUp, *sDown, *sPrev, *sNext;  // s
 static lv_obj_t *gHole, *gCenter, *gFront, *gBack, *gInfo;     // gps
 static lv_obj_t *nAsk, *nAskTop, *nAskHole, *nNo, *nGo, *nInstead, *nMsgBox, *nMsg;  // next tee / green
 static lv_obj_t *nextIcon;
+static lv_obj_t *dHead, *dSub, *dKnob;                          // drive
+static UiScreen driveFrom = UI_HOME;                            // where to go back to
+static uint32_t restAt;                                         // the stick was last seen pushed
 static bool nGreen;                                             // what GO sends, fixed when asked
 enum Phase { ASK, NO_LINK, SENT, DONE };
 static Phase phase;
@@ -274,6 +281,7 @@ static void onGo(lv_event_t *e) {
     spotDone = nSpot;
     sendAnswer(nSpot, false);
   }
+  stick.hold();  // BACK with the stick still pushed: stop driving
   uiShow((UiScreen)(intptr_t)lv_event_get_user_data(e));
 }
 
@@ -643,6 +651,63 @@ static void buildFollow(lv_obj_t *s) {
   backStopBar(s);
 }
 
+// ---- drive -------------------------------------------------------------------------------------------------
+static const int PAD = 124, KNOB = 46, PAD_CY = 146;  // the ring, and the knob that moves in it
+
+static lv_obj_t *disk(lv_obj_t *s, int d, uint32_t fill, uint32_t rim) {
+  lv_obj_t *o = lv_obj_create(s);
+  lv_obj_remove_style_all(o);
+  lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+  lv_obj_set_size(o, d, d);
+  lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(o, hex(fill), 0);
+  lv_obj_set_style_border_width(o, 2, 0);
+  lv_obj_set_style_border_color(o, hex(rim), 0);
+  return o;
+}
+
+static void buildDrive(lv_obj_t *s) {
+  dHead = label(s, &lv_font_montserrat_24, WHITE, "");
+  lv_obj_align(dHead, LV_ALIGN_TOP_MID, 0, 12);
+  dSub = label(s, &lv_font_montserrat_16, MUTED, "");
+  lv_obj_align(dSub, LV_ALIGN_TOP_MID, 0, 46);
+  lv_obj_set_pos(disk(s, PAD, CHIP, 0x33473C), 120 - PAD / 2, PAD_CY - PAD / 2);
+  dKnob = disk(s, KNOB, 0x5E6B64, WHITE);
+  backStopBar(s);
+}
+
+// Only what changed is set, so a stick reading every 20 ms doesn't redraw everything
+static void say(lv_obj_t *l, const char *txt, uint32_t c) {
+  if (strcmp(lv_label_get_text(l), txt)) lv_label_set_text(l, txt);
+  if (lv_obj_get_style_text_color(l, 0).full != hex(c).full) lv_obj_set_style_text_color(l, hex(c), 0);
+}
+
+static void drawDrive() {
+  bool on = stick.moved && !stick.held, none = !strcmp(pi.trolley, "none"), going = !strcmp(pi.trolley, "manual");
+  if (!linked()) say(dHead, "Not linked", RED), say(dSub, "The cart can't hear the stick", AMBER);
+  else if (none) say(dHead, "No trolley", AMBER), say(dSub, "Nothing to drive on the cart", AMBER);
+  else if (stick.held) say(dHead, "Stopped", RED), say(dSub, "Let go, then push again", AMBER);
+  else if (!on) say(dHead, "Drive", WHITE), say(dSub, "Push the stick to move", MUTED);
+  else {
+    char t[32];
+    int v = (int)lroundf(stick.v * 100), w = (int)lroundf(stick.w * 100);
+    const char *turn = w < 0 ? "left" : w > 0 ? "right" : "";
+    if (v) snprintf(t, sizeof t, "%s %d%% %s", v > 0 ? "Forward" : "Back", v > 0 ? v : -v, turn);
+    else snprintf(t, sizeof t, "Turn %s", turn);
+    say(dHead, going ? "Driving" : "Starting...", going ? GREEN : WHITE);
+    say(dSub, t, WHITE);
+  }
+  // the stick's corners reach past a circle: keep the knob inside the ring
+  float x = stick.w, y = -stick.v, r = sqrtf(x * x + y * y);
+  if (r > 1) x /= r, y /= r;
+  int k = (PAD - KNOB) / 2 - 3;
+  int px = 120 - KNOB / 2 + (int)lroundf(x * k), py = PAD_CY - KNOB / 2 + (int)lroundf(y * k);
+  if (px != lv_obj_get_style_x(dKnob, 0) || py != lv_obj_get_style_y(dKnob, 0)) lv_obj_set_pos(dKnob, px, py);
+  lv_color_t c = hex(on && linked() && !none ? 0x1E9E5E : stick.held ? 0xB0101B : 0x5E6B64);
+  if (lv_obj_get_style_bg_color(dKnob, 0).full != c.full) lv_obj_set_style_bg_color(dKnob, c, 0);
+}
+
 // ---- status and refresh ------------------------------------------------------------------------------------
 static const char *battery(int p) {
   return p > 80 ? LV_SYMBOL_BATTERY_FULL : p > 60 ? LV_SYMBOL_BATTERY_3 : p > 35 ? LV_SYMBOL_BATTERY_2
@@ -684,6 +749,7 @@ static void yd(lv_obj_t *l, int v, bool ok) {
 // The golfer held a spot on the cart's map: ask here, whatever this screen shows
 // (but not over an answer on its way). Only GO here can send the cart.
 static void watchAsk() {
+  if (stick.moved) return;  // driving by hand: the cart drops its request
   if (linked() && pi.askId > 0 && pi.askId != spotDone && pi.askId != nSpot
       && !(cur == UI_NEXT && phase == SENT)) {
     nSpot = pi.askId;
@@ -756,14 +822,19 @@ static void refresh() {
       }
       break;
     }
+    case UI_DRIVE:
+      if (stick.moved) restAt = nowMs();
+      else if (nowMs() - restAt > DRIVE_BACK_MS) return uiShow(driveFrom);
+      drawDrive();
+      break;
     default: break;
   }
 }
 
 // ---- entry points ---------------------------------------------------------------------------------------------
 void uiBegin() {
-  void (*build[5])(lv_obj_t *) = {buildHome, buildScore, buildGps, buildNext, buildFollow};
-  for (int i = 0; i < 5; i++) build[i](scr[i] = screen());
+  void (*build[6])(lv_obj_t *) = {buildHome, buildScore, buildGps, buildNext, buildFollow, buildDrive};
+  for (int i = 0; i < 6; i++) build[i](scr[i] = screen());
   status = label(lv_layer_top(), &lv_font_montserrat_16, WHITE, "");
   lv_label_set_recolor(status, true);
   lv_obj_align(status, LV_ALIGN_TOP_MID, 0, 5);
@@ -783,4 +854,16 @@ void uiShow(UiScreen s) {
 void uiTick() {
   watchAsk();
   refresh();
+}
+
+void uiStick(bool pushed) {
+  if (pushed && cur != UI_DRIVE) {
+    // a question on screen isn't worth coming back to: driving by hand answers it
+    driveFrom = cur == UI_NEXT ? UI_HOME : cur;
+    if (nSpot) spotDone = nSpot;
+    restAt = nowMs();
+    uiShow(UI_DRIVE);
+  } else if (cur == UI_DRIVE) {
+    drawDrive();
+  }
 }

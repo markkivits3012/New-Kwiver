@@ -81,7 +81,7 @@ Every message has `"k"` (kind). Remote → Pi:
 | `hello` | every second until welcomed | `n`: 8 hex chars, random each time |
 | `hb` | every second once welcomed | `sid`, `seq`, `fix`, `bat` |
 | `stop` | STOP pressed: 5 copies, 100 ms apart | `sid` (if any), `seq` |
-| `drive` | every 200 ms while driving by hand; `0, 0` twice on letting go (the firmware has no driving screen at present) | `sid`, `seq`, `v`, `w` |
+| `drive` | every 200 ms while the joystick is pushed; `0, 0` twice on letting go | `sid`, `seq`, `v`, `w` |
 | `cmd` | GO on "Send the cart to hole N tee?" or "... hole N green?", or "Hole N tee instead" | `sid`, `seq`, `cmd`: `goto`, `target`: `next_tee` or `green_side` |
 | `cmd` | GO, Cancel or BACK on "Send cart to the marker" | `sid`, `seq`, `cmd`: `answer`, `id`: the `ask`'s, `go`: `true` or `false` |
 | `cmd` | a score entered on the Score screen, 0.6 s after the last swipe; again every 2 s until the `card` shows it | `sid`, `seq`, `cmd`: `score`, `hole`: 1 to 99, `strokes`: 1 to 30 or `null` (clear) |
@@ -100,7 +100,7 @@ Every message has `"k"` (kind). Remote → Pi:
 - `bat`: remote battery, 0 to 100 percent, or `null` on USB power without a
   battery.
 - `v`: 1 forward, -1 back (at half speed), 0 none. `w`: -1 turn left, 1 turn
-  right, 0 none. Any number from -1 to 1 is accepted.
+  right, 0 none. Any number from -1 to 1: how far the stick is pushed.
 - `cmd` `goto` / `next_tee`: the tee after the hole the cart's screen is
   showing (the screen posts it to `/api/screen` every second); `green_side`: a
   parking spot beside that hole's green. Both go through the same trolley gate
@@ -184,11 +184,16 @@ fresh `seq`: stopping is always safe, so a replayed `stop` can do no harm.
 - The trolley moves only while `drive` messages keep coming: the backend stops
   it **0.6 s** after the last one (`MockTrolley.DRIVE_TIMEOUT_S`), so a frozen
   remote, a lost link or a dropped "let go" all end in a stop.
+- After a STOP (from the remote or the cart's screen), or the trolley stopping
+  itself, a stick still pushed does nothing until it is let go: the Pi ignores
+  `drive` until a `0, 0` or 0.6 s without one. The remote does the same on its
+  side, also when the link drops or no answer comes for 1 s, and when the
+  link comes up with the stick already pushed (`src/stick.h`).
 - Speed is capped at 70 % of the trolley's walking pace (half that in reverse).
 - It won't drive into keep-out ground (greens, tees, bunkers, water, off the
   course), but it may drive out of it.
-- A planned move (Next tee from the screen or the remote) is cancelled by a
-  `drive`; manual driving is cancelled by STOP or a new planned move.
+- A planned move (Next tee from the screen or the remote), driving or still being
+  planned, is cancelled by a `drive`; manual driving is cancelled by STOP or a new planned move.
 - The audit log gets one line when manual driving starts, not one per message.
 
 ## For follow-me (not built yet)

@@ -36,6 +36,7 @@ MAX_GOAL_M = 800.0
 GOTO_MIN_INTERVAL_S = 1.0
 GOLFER_STALE_S = 10.0
 TARGETS = ("next_tee", "green_side", "golfer")
+LET_GO_S = 0.6                   # no drive command this long: the stick was let go
 ASK_S = 20.0                     # the remote's GO must come within this
 ASK_SHOW_S = 5.0                 # how long the outcome stays in the status
 ASK_MOVED_M = 5.0                # the trolley moved this far since asking: ask again
@@ -54,7 +55,10 @@ class TrolleyGate:
         self.remote_linked = remote_linked or (lambda: False)
         self.ask = None                   # a spot waiting for the remote's GO, or how that ended
         self.ask_lock = threading.Lock()
-        self.stops = 0                    # STOPs so far: see _go()
+        self.stops = 0                    # STOPs and hand driving so far: see _go()
+        self.drive_lock = threading.Lock()
+        self.drive_off = False            # STOP came: no hand driving until the stick is let go
+        self.last_push = 0.0
         self.last_goto = 0.0
         self.log_path = os.path.join(log_dir, "trolley-commands.jsonl")
         os.makedirs(log_dir, exist_ok=True)
@@ -92,8 +96,8 @@ class TrolleyGate:
         raise ValueError("Unknown target.")
 
     def _go(self, stops, lat, lon, label, path):
-        """Start the trolley, unless STOP came (stops: the count when the command
-        did) while the route was being planned: STOP wins."""
+        """Start the trolley, unless STOP or the stick came (stops: the count when the
+        command did) while the route was being planned: they win."""
         ok, msg = self.t.goto(lat, lon, label, path)
         if self.stops != stops:
             self.t.stop("Stopped")
@@ -179,7 +183,9 @@ class TrolleyGate:
             if cmd == "stop":
                 self.stops += 1
                 self._end_ask("cancelled", "Stopped.")
-                self.t.stop(f"Stopped from the {by}")
+                with self.drive_lock:
+                    self.drive_off = True
+                    self.t.stop(f"Stopped from the {by}")
                 ok, msg = True, "Stopped."
             elif cmd == "check":  # the finger is still on the map: may it go there?
                 try:
@@ -234,14 +240,27 @@ class TrolleyGate:
 
     def drive(self, v, w, by="remote"):
         """v: -1 back .. 1 forward, w: -1 left .. 1 right; 0, 0 = let go. Logged
-        once when manual driving starts, not for every repeat."""
-        before = self.t.status()
+        once when manual driving starts, not for every repeat. After a STOP, or the
+        trolley stopping itself (keep-out ground ahead), a stick still pushed does
+        nothing until it's let go."""
+        with self.drive_lock:
+            before, now = self.t.status(), time.time()
+            if v or w:
+                pushed = now - self.last_push < LET_GO_S
+                self.last_push = now
+                if pushed and (self.drive_off or before["state"] == "stopped"):
+                    self.drive_off = True
+                    return
+                self.stops += 1
+            else:
+                self.last_push = 0.0     # let go: the next push is a new one
+            self.drive_off = False
+            self.t.drive(v, w)
         if v or w:
             self._end_ask("cancelled", "Driven by hand instead.")
         if (v or w) and before["state"] != "manual":
             self._audit({"by": by, "cmd": "drive", "trolley": [before["lat"], before["lon"]],
                          "state_before": before["state"], "ok": True, "msg": "Manual driving"})
-        self.t.drive(v, w)
 
     def heartbeat(self):
         self.t.heartbeat()

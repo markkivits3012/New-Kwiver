@@ -8,6 +8,7 @@
 #include "remote.h"
 
 PiInfo pi;
+Stick stick;
 uint32_t stopPressed = 0;
 uint32_t nowMs() { return 100000; }
 bool paired() { return true; }
@@ -53,8 +54,13 @@ int main(int argc, char **argv) {
   lv_disp_drv_register(&dd);
 
   uiBegin();
-  for (int s = 0; s < 6; s++) {
-    if (s < 5) uiShow((UiScreen)s);
+  for (int s = 0; s < 8; s++) {
+    if (s == 6) {  // the stick pushed forward and a little right
+      pi.askId = -1, strcpy(pi.trolley, "manual");
+      stick.moved = true, stick.v = 0.7f, stick.w = 0.25f;
+      uiStick(true);
+    } else if (s == 7) stick.held = true, strcpy(pi.trolley, "stopped"), uiStick(false);
+    else if (s < 5) uiShow((UiScreen)s);
     else pi.askId = 1, pi.askYd = 140, uiTick();  // a spot held on the cart's map
     for (int i = 0; i < 4; i++) {
       lv_tick_inc(50);

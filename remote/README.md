@@ -38,8 +38,8 @@ at 9600. Put the GPS where it sees the sky, not under the screen or a hand.
 ## Wiring the joystick
 
 A two-axis thumb joystick with a click switch (KY-023 type; SainSmart's is the
-same) goes to the extension port's spare pins. Nothing drives the cart from it
-yet: so far it is only wired and checked.
+same) goes to the extension port's spare pins. Pushing it drives the cart (see
+**Drive** under "Using it").
 
 | Joystick | Board |
 |---|---|
@@ -53,7 +53,12 @@ The axes must be on GPIO2 and GPIO3: only GPIO1-10 can read a voltage while
 the radio is on. GPIO18 is still free. To check the wiring, `JOY` on the serial
 monitor prints one reading and `JOY 20` four a second for 20 s: about 1650 mV
 on each axis at rest, 0 to about 3160 mV end to end, and `sw=PRESSED` on a
-click. As mounted, forward takes X to 0 and left takes Y to its top.
+click. As mounted, forward takes X to 0 and left takes Y to its top. `v` and `w`
+after them are what the cart is told (1 = full forward / right).
+
+**Solder or lock these wires before a real cart is driven with it.** A broken
+VRx, 3V3 or GND wire can read like a pushed stick, and the firmware can't tell
+the difference.
 
 ## Building and flashing (PC)
 
@@ -155,7 +160,7 @@ heard within seconds, so the firmware runs it at 15 dBm (`txp=60`).
 
 ## Using it
 
-![The remote's screens: Home, Score, GPS, Next tee (here offering the green), Follow, and the question when a spot is held on the cart's map](screens.png)
+![The remote's screens: Home, Score, GPS, Next tee (here offering the green), Follow, the question when a spot is held on the cart's map, and Drive while driving and after STOP](screens.png)
 
 (Drawn on a PC by the firmware's own screen code, pixel for pixel; the
 screen's rounded corners are approximate.)
@@ -199,6 +204,16 @@ screen's rounded corners are approximate.)
     to Hole 6 green?* parks it beside that green. **Hole 7 tee instead** under
     GO sends it to the next tee after all.
   - **Follow** (walker): greyed out; not built yet.
+- **Drive** opens by itself the moment the joystick is pushed, over any screen,
+  and the cart moves with that same push: forward, back, left and right, faster
+  the further you push. The dot shows the stick. *Driving* is green once the
+  cart confirms. Let go and the cart stops; 4 s later the screen you were on
+  comes back (Home if it was asking a question). A push also takes over from a
+  cart that is driving itself.
+  After **STOP**, **BACK**, a lost link or the cart stopping itself, it says *Let go, then
+  push again*: nothing moves until you do. The stick must also have been seen
+  at rest once since power-on, and does nothing while the logo shows. *No
+  trolley* means the Pi has no cart to drive.
 - **PWR key:** hold 2 s to switch off (on battery).
 
 ## Changing the screens
@@ -219,6 +234,9 @@ It compiles `ui.cpp` and LVGL for the PC (with stand-in GPS and link values:
 linked, hole 6, 152 yd, the cart 140 m short of the green, a card scored through hole 6) and writes [`screens.png`](screens.png). It needs
 LVGL downloaded once (`pio pkg install` in `remote/`, or any `pio run`). The
 first run takes a minute; after that, a few seconds.
+
+The joystick's rules are in [`src/stick.h`](src/stick.h); test them with
+`python remote/sim/test_stick.py` (needs ziglang too).
 
 ## Testing without the hardware
 

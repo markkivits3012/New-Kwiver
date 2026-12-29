@@ -3,6 +3,8 @@
 #pragma once
 #include <stdint.h>
 
+#include "stick.h"
+
 static const int MAX_HOLES = 36;
 
 // From the Pi's last ack (PROTOCOL.md); -1 = not known
@@ -20,6 +22,7 @@ struct PiInfo {
   uint32_t resAt = 0;
 };
 extern PiInfo pi;
+extern Stick stick;
 
 // main.cpp (or the PC renderer's stand-ins)
 uint32_t nowMs();
@@ -38,7 +41,8 @@ bool sendScore(int hole, int strokes);  // false: not linked, or one is still go
 extern uint32_t stopPressed;        // nowMs() of the last STOP, 0 = none
 
 // ui.cpp: LVGL must be set up (display and touch) before uiBegin()
-enum UiScreen { UI_HOME, UI_SCORE, UI_GPS, UI_NEXT, UI_FOLLOW };
+enum UiScreen { UI_HOME, UI_SCORE, UI_GPS, UI_NEXT, UI_FOLLOW, UI_DRIVE };
 void uiBegin();
 void uiShow(UiScreen s);
 void uiTick();                      // every 250 ms: refresh what changes
+void uiStick(bool pushed);          // after each stick reading; pushed: a push just started

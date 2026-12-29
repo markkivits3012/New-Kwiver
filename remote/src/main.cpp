@@ -1,13 +1,13 @@
 // Handheld remote for the golf cart: reads the BK-880 GPS, sends a signed heartbeat
 // with its position every second to the cart's radio bridge over ESP-NOW, and
-// carries STOP, "next tee" and scores to the Pi. Wire format and session
+// carries STOP, the joystick, "next tee" and scores to the Pi. Wire format and session
 // rules: ../PROTOCOL.md (keep in step with server/remote.py). Screens: ui.cpp,
 // drawn by LVGL; this file hands LVGL the display and the touch panel.
 //
 // USB serial commands (115200): PAIR <32-hex key>, UNPAIR, STATUS; for radio
 // trouble, TXP <quarter dBm> (until restart); LOG (link events kept across
 // restarts, with the battery voltage) and LOG CLEAR; JOY [seconds] (the
-// joystick's raw readings, to check its wiring; not used to drive yet).
+// joystick's readings, and what they ask of the cart).
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <ArduinoJson.h>
@@ -40,6 +40,7 @@ static const int STOP_COPIES = 5;
 static const uint32_t STOP_GAP_MS = 100;
 static const uint32_t POWER_HOLD_MS = 2000;
 static const uint32_t UI_MS = 250;         // refresh the numbers on screen
+static const uint32_t STICK_MS = 20;       // read the joystick
 static const int LV_ROWS = 40;             // LVGL draws this many rows at a time
 
 Arduino_DataBus *bus = new Arduino_ESP32SPI(LCD_DC, LCD_CS, LCD_SCK, LCD_MOSI, GFX_NOT_DEFINED);
@@ -49,6 +50,7 @@ TinyGPSPlus gps;
 TinyGPSCustom ggaQ(gps, "GPGGA", 6), gnggaQ(gps, "GNGGA", 6);  // fix quality
 Preferences prefs;
 PiInfo pi;
+Stick stick;
 
 uint8_t key[16];
 bool isPaired = false;
@@ -152,6 +154,7 @@ void stopNow() {
   stopLeft = STOP_COPIES;
   nextStop = 0;
   stopPressed = millis();
+  stick.hold();  // still pushed: let go before it drives again
 }
 
 void sendGoto(bool green) { gotoDue = true, gotoGreen = green; }
@@ -188,6 +191,13 @@ void sendHeartbeat() {
 void sendStop() {
   char b[64];
   snprintf(b, sizeof b, "{\"k\":\"stop\",\"sid\":\"%s\",\"seq\":%lu}", sid, (unsigned long)++seq);
+  sendSigned(b);
+}
+
+void sendDrive(float v, float w) {
+  char b[96];
+  snprintf(b, sizeof b, "{\"k\":\"drive\",\"sid\":\"%s\",\"seq\":%lu,\"v\":%.2f,\"w\":%.2f}",
+           sid, (unsigned long)++seq, v, w);
   sendSigned(b);
 }
 
@@ -280,6 +290,8 @@ void network() {
     stopLeft--;
     nextStop = millis() + STOP_GAP_MS;
   }
+  Stick::Msg m = stick.due(linked(), pi.trolley, millis() - lastAck, millis());
+  if (m != Stick::NONE && sid[0]) sendDrive(m == Stick::DRIVE ? stick.v : 0, m == Stick::DRIVE ? stick.w : 0);
   if (!sid[0]) gotoDue = false, scoreHole = 0, answerId = 0;  // nothing goes without a session
   if (scoreHole) {
     sendScoreNow();
@@ -388,14 +400,30 @@ void logPrint() {
   }
 }
 
-// Wiring check only: nothing reads the joystick to drive the cart yet.
+// ---- joystick -------------------------------------------------------------------
+void joyRead(uint32_t &x, uint32_t &y) {  // mV, average of 8
+  x = y = 0;
+  for (int i = 0; i < 8; i++) x += analogReadMilliVolts(JOY_X), y += analogReadMilliVolts(JOY_Y);
+  x /= 8, y /= 8;
+}
+
+void readStick() {
+  static uint32_t last = 0;
+  if (millis() - last < STICK_MS) return;
+  last = millis();
+  uint32_t x, y;
+  joyRead(x, y);
+  uiStick(stick.feed(x, y, millis()));
+}
+
 uint32_t joyUntil = 0;
 
 void joyPrint() {
-  uint32_t x = 0, y = 0;
-  for (int i = 0; i < 8; i++) x += analogReadMilliVolts(JOY_X), y += analogReadMilliVolts(JOY_Y);
-  Serial.printf("JOY x=%lu mV  y=%lu mV  sw=%s\n", (unsigned long)(x / 8), (unsigned long)(y / 8),
-                digitalRead(JOY_SW) ? "up" : "PRESSED");
+  uint32_t x, y;
+  joyRead(x, y);
+  Serial.printf("JOY x=%lu mV  y=%lu mV  sw=%s  v=%.2f w=%.2f%s\n", (unsigned long)x, (unsigned long)y,
+                digitalRead(JOY_SW) ? "up" : "PRESSED", stick.v, stick.w,
+                !stick.ready ? "  (not seen at rest yet)" : stick.held ? "  (held: let go first)" : "");
 }
 
 void joyWatch() {
@@ -600,6 +628,7 @@ void loop() {
     delay(2);
     return;
   }
+  readStick();
   lv_timer_handler();  // reads touch (every 30 ms) and redraws what changed
   if (millis() - lastUi >= UI_MS) {
     lastUi = millis();

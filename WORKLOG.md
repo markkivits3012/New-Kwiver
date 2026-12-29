@@ -866,8 +866,9 @@ only 3 A.
   Tested on the PC (stick rules, screen switching, signed messages to the mock
   trolley). Flashed Dec 29; the screen works on the remote. The Pi's half is on
   the Pi since 13:00 (8e0f70b). **No real cart has been driven** (the Pi has no trolley, so the
-  remote says *No trolley*). Before a real cart: solid joystick wires (a
-  broken one can read as a push), and decide whether a pocket bump may drive.
+  remote says *No trolley*). Joystick wires secured Dec 29 (a broken one
+  can read as a push); at rest it holds within 4 mV over 20 s. Decided Dec 29: a push
+  drives at once, no click of the stick first (so a bump in a pocket can move the cart).
 - **Dec 8: joystick wired to the remote** (KY-023 type; X GPIO2, Y GPIO3, click
   GPIO17, on 3V3). Both axes and the click checked with the `JOY` serial command
   (wiring and readings in remote/README.md). Drives since Dec 29, above.

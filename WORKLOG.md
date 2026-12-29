@@ -4,7 +4,7 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Kwiver logo at startup, Dec 29 2026 (works in a trial; make it permanent)
+## Kwiver logo at startup, Dec 29 2026 (done; in use on the Pi)
 
 - `pi/boot-splash.sh`: rainbow and Plymouth off, our logo painted by
   `pi/splash/hold.py`, wallpaper, and a cover (`pi/splash/cover.py`, started by
@@ -36,9 +36,10 @@ what's next). Details belong in the docs it links to; keep this short.
   Linux starts, a couple of flashes, the map. Log is clean, nothing failed. The
   flashes: the display driver starting (0.5 s dark), the desktop taking over, and
   Chromium's white first page.
-- **Next: `--keep`** (while still running from that trial), then one ordinary
-  restart and one from power off. Until then a normal start shows the old text.
-  During a trial the system log is kept on the card, until `--keep` or `--undo`.
+- **Permanent since 07:46** (`--keep`); an ordinary restart shows the logo and opens
+  the map. Not tried yet: a start from fully powered off. If the Pi ever won't
+  start: SD card in a PC, `cmdline.txt.before-splash` over `cmdline.txt`, with
+  ` plymouth.enable=0` added to its line.
 - **The Pi reports low voltage** at every start and in use (`vcgencmd
   get_throttled` = 0x50005): check its 5 V supply and cable.
 - Motors wait for the S8050s and 10 uF capacitors (not here yet).

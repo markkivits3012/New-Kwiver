@@ -4,7 +4,7 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Pi to motor controller link, Dec 29 2026 (built, not on any board yet)
+## Pi to motor controller link, Dec 29 2026 (built; both wheels ready on the bench, link not wired yet)
 
 - **Three wires, no USB:** Pi pin 7 -> S3 GPIO18, pin 29 <- S3 GPIO17, pin 9 = GND
   (UART3, `/dev/golfmap-motor`). [WIRING.md](WIRING.md), messages in
@@ -17,8 +17,16 @@ what's next). Details belong in the docs it links to; keep this short.
   true, then it holds mph.
 - Tested on the PC: the real firmware against the Pi's real code
   (`motor/sim/test_link.py`), the screen; the serial code on the Pi with a fake port.
-- **Next, in this order:** right wheel's S8050 brake transistor (BRAKE ~4.4 V at
-  rest) and `R 10`, `F 10` from the monitor; flash the S3; update the Pi, then
+- **Bench, Dec 29 (wheels off the ground, from the S3's monitor):**
+  - **Right brake works** with its S8050 in (the S8550 is out): BRAKE 4.4 V at
+    rest, 0 V while driving, grips at rest. Both brakes done.
+  - **Right hall feedback in** (same divider as the left, into GPIO41).
+  - **Speed control on both wheels:** pulses per 3 s run, left / right: `V 0.5`
+    15 / 15, `V 1` 36 / 35, `V 1.5` 55 / 55 (about 20 / 39 / 59 at full speed
+    for 3 s; the ramp takes some). Both within one pulse of each other.
+  - Both hall wires are in now, so `PI_HOLDS_SPEED` can go true (the joystick
+    then asks for mph, not power): not changed yet.
+- **Next, in this order:** flash the S3 (if it isn't on 4236529); update the Pi, then
   `sudo bash tashua-golf-map/pi/gpio-serial.sh && sudo reboot`; wire the three
   wires with everything off; wheels **off the ground**: stick each way, let go, STOP,
   then pull the Pi's wire and the remote's power while driving: it must stop each time.

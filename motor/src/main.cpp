@@ -150,6 +150,30 @@ void updateRate() {
 }
 #endif
 
+#if defined(ESP32)
+// The cart battery (42 V full), through four 22k in a row to GPIO8, with 4.7k and 100 nF
+// from there to GND: 2.1 V when full. README.md, "The battery reading".
+static const uint8_t BATT_PIN = 8;
+static const float BATT_SCALE = (4 * 22 + 4.7f) / 4.7f;  // from the resistors; correct it with a meter
+static const float BATT_MIN_V = 20;        // less than this is no battery, not a flat one
+static const uint32_t BATT_MS = 1000;
+float battery = 0;                         // volts, 0 = not known
+
+void readBattery() {
+  uint32_t mv = 0;
+  for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(BATT_PIN);
+  mv /= 16;
+  // An unconnected pin can float to any voltage, but it drops at once when pulled down;
+  // the capacitor holds a real one up.
+  pinMode(BATT_PIN, INPUT_PULLDOWN);
+  delayMicroseconds(50);
+  bool wired = analogReadMilliVolts(BATT_PIN) > mv / 2;
+  pinMode(BATT_PIN, INPUT);
+  float v = mv / 1000.0f * BATT_SCALE;
+  battery = wired && v >= BATT_MIN_V ? v : 0;
+}
+#endif
+
 void speedOut(Motor &m, int pct) {
 #if defined(ESP32)
   ledcWrite(&m - motors, pct * 1023 / 100);  // LEDC channel 0 = left, 1 = right; 10 bits
@@ -315,6 +339,15 @@ void piReport() {
   Serial1.write((const uint8_t *)f, pilink::frame(f, sizeof f, t));
 }
 
+// B <1/100 V>: the battery, only while there's a reading. A line of its own, so that a
+// Pi or an S3 without it still understands the rest.
+void piBattery() {
+  if (!battery) return;
+  char t[16], f[28];
+  snprintf(t, sizeof t, "B %d", (int)lroundf(battery * 100));
+  Serial1.write((const uint8_t *)f, pilink::frame(f, sizeof f, t));
+}
+
 uint32_t piHeard = 0;  // the last intact command, 0 = none
 
 void piLoop() {
@@ -341,6 +374,8 @@ void status() {
     Serial.printf("%s: %lu pulses, %.1f/s = %.2f mph (asked %.2f)\n", motors[i].name,
                   (unsigned long)(pulses[i] - zeroAt[i]), rate[i], rate[i] / PPS_PER_MPH,
                   motors[i].want / PPS_PER_MPH);
+  if (battery) Serial.printf("battery: %.2f V (%.3f V at GPIO%d)\n", battery, battery / BATT_SCALE, BATT_PIN);
+  else Serial.println("battery: no reading");
   if (piHeard) Serial.printf("Pi: last command %lu ms ago%s\n", (unsigned long)(millis() - piHeard),
                              fault ? ", ignored until it lets go (no pulses)" : "");
   else Serial.println("Pi: no command yet");
@@ -431,6 +466,12 @@ void loop() {
 #if defined(ESP32)
   piLoop();
   updateRate();
+  static uint32_t lastBatt = 0;
+  if (millis() - lastBatt >= BATT_MS) {
+    lastBatt = millis();
+    readBattery();
+    piBattery();
+  }
   static uint32_t lastHold = 0;
   if (millis() - lastHold >= HOLD_MS) {
     lastHold = millis();

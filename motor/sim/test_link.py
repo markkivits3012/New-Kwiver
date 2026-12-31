@@ -23,6 +23,8 @@ from trolley import TrolleyGate  # noqa: E402
 MAIN = r'''
 #include "../src/main.cpp"
 int pins[64], pwm[4];
+float batteryV = -1;
+bool pulledDown = false;
 Port Serial, Serial1;
 
 // Wheels that turn: pulses follow the power as measured on the bench, times a load factor
@@ -45,6 +47,7 @@ void turnWheels() {
 
 int main(int argc, char **argv) {
   for (int i = 0; i < 2 && i + 1 < argc; i++) load[i] = atof(argv[i + 1]);
+  if (argc > 3) batteryV = atof(argv[3]);
 #ifdef _WIN32
   timeBeginPeriod(1);  // or a 1 ms sleep takes 16
   _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
@@ -262,6 +265,28 @@ def main():
     ok("right hall wire off: both stop", both() == ("braked", "braked") and "turning" in g.status()["msg"],
        g.status()["msg"])
     ok("... and the monitor says why", any("no pulses from the right" in x for x in s3.said))
+
+    batt = lambda: (g.status()["battery"], g.status()["volts"])  # noqa: E731
+    ok("battery pin not connected: no reading", batt() == (None, None), batt())
+    s3 = swap(1, 1, 38.2)
+    ok("battery at 38.2 V: 50%", until(lambda: batt()[1] == 38.2, 3) is not None, batt())
+    pct = batt()[0]
+    ok("... give or take 1", abs(pct - 50) <= 1, pct)
+    push(1, 0, 3)
+    ok("... and it still drives", near(1.5, 1.5), mph())
+    m._got(motorlink.frame("B 3500").strip())
+    ok("dips under load: volts show it, the percent doesn't move", batt() == (pct, 35.0), batt())
+    g.drive(0, 0)
+    s3 = swap(1, 1, 0)
+    time.sleep(3)
+    ok("battery switched off: no reading, not 0%", batt() == (None, None), batt())
+    s3 = swap(1, 1, 42)
+    ok("full one fitted: 100% at once", until(lambda: batt() == (100, 42.0), 3) is not None, batt())
+    time.sleep(1.1)
+    m.moved_at, m.rested = 0, 36.8
+    ok("swapped without a gap: the percent jumps up too", until(lambda: batt()[0] == 100, 2) is not None, batt())
+    curve = [motorlink.percent(v / 10) for v in range(280, 430)]
+    ok("percent only goes up with the volts, 0 to 100", curve == sorted(curve) and curve[0] == 0 and curve[-1] == 100)
     print("FAILED" if bad else "all passed")
     s3.p.kill()
     sys.stdout.flush()

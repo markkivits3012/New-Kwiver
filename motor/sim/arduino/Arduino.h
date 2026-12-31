@@ -25,6 +25,7 @@ using std::max;
 #define LOW 0
 #define INPUT 0
 #define OUTPUT 1
+#define INPUT_PULLDOWN 2
 #define SERIAL_8N1 0
 #define constrain(x, a, b) ((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
 extern int pins[64], pwm[4];
@@ -35,7 +36,13 @@ inline uint32_t micros() {
 }
 inline uint32_t millis() { return micros() / 1000; }
 inline void delay(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
-inline void pinMode(int, int) {}
+inline void delayMicroseconds(int) {}
+extern float batteryV;  // -1 = nothing connected: the pin floats at 2 V until it's pulled down
+extern bool pulledDown;
+inline void pinMode(int, int mode) { pulledDown = mode == INPUT_PULLDOWN; }
+inline uint32_t analogReadMilliVolts(int) {
+  return batteryV >= 0 ? batteryV * 1000 * 4.7f / 92.7f : pulledDown ? 0 : 2000;
+}
 inline void digitalWrite(int p, int v) { pins[p] = v; }
 inline int digitalRead(int p) { return pins[p]; }
 inline void noInterrupts() {}

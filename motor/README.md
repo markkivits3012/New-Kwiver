@@ -107,6 +107,29 @@ connecting the S3. Left wired and checked Dec 28; the right isn't wired yet, so
 ignore its count. The firmware counts a level only once it has held for 0.56 ms.
 **15 pulses per wheel turn** (left, measured Dec 28).
 
+### The battery reading
+
+GPIO8 measures the cart's 40 V battery through a divider (S3 only):
+
+```
+battery + --[22k]--[22k]--[22k]--[22k]--+-- GPIO8
+(after fuse and switch)                 +--[4.7k]--- GND
+                                        +--[100 nF]- GND
+```
+
+- 42 V gives 2.13 V at GPIO8, 30 V gives 1.52 V. **Never above 2.4 V: check with a meter
+  before connecting GPIO8.** With the power off, the junction to GND should read about
+  4.5k to 4.7k; much more means the 4.7k isn't connected, and the pin would get far too much.
+- Four 22k, not three: if one shorts, the pin still gets only 2.8 V.
+- The first 22k goes at the battery end of the wire, under heat shrink: a wire that then
+  rubs through can only carry about 2 mA.
+- **Calibrate:** compare `STATUS` in the monitor with a meter on the battery, and multiply
+  `BATT_SCALE` in `src/main.cpp` by meter / `STATUS`.
+- With nothing connected, or under 20 V, there's no reading and the screen shows "–".
+- The percent is worked out on the Pi (`BATT_CURVE` in `../server/motorlink.py`) from the
+  voltage at rest, since it dips under load. It's a guide: a lithium pack's voltage is
+  nearly flat in the middle.
+
 (The NodeMCU build, `-e nodemcu`, still uses D1/D5/D7 and D2/D6/D0 for speed,
 direction and brake.)
 
@@ -155,6 +178,7 @@ whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
 | `V <left> <right>` | Pi: each wheel's speed in 1/100 mph, -400 to 400, + forward; every 0.1 s while driving. `V 0 0` = let go: slow down, then brake |
 | `S` | Pi: stop and brake now |
 | `M <moving> <left %> <right %> <left mph> <right mph> <ms since start> <fault>` | S3, every 0.2 s: the real power, measured speeds; fault 1 = a powered wheel gave no pulses, and it won't move until let go |
+| `B <1/100 V>` | S3, every second: the battery, only while there's a reading |
 
 - **It stops by itself 0.6 s after the Pi's last command**, whatever the reason. The
   Pi stops it 0.6 s after the remote's last command.
@@ -203,7 +227,7 @@ more than one board plugged in. Then type, one per line:
 | `V 1` | hold 1 mph on both wheels (S3 only; needs the hall wires) |
 | `V 1 0`, `V 0 -0.5` | left only, right only (negative = backward) |
 | `S` | stop and brake now |
-| `STATUS` | each wheel's target and current power, its pulse count, speed in mph and the speed asked for |
+| `STATUS` | each wheel's target and current power, its pulse count, speed in mph and the speed asked for; the battery voltage |
 | `Z` | zero the pulse counts (then turn a wheel 10 times by hand and type `STATUS`) |
 
 Start each wheel alone at 10% (`L 10`, then `R 10`). If one turns backward

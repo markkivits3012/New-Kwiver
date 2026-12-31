@@ -27,6 +27,14 @@ FIX_STALE_S = 10.0
 REVERSE = 0.5               # of the top speed
 TURN = 0.4                  # stick hard over: each wheel this much of it faster / slower
 TURN_MPH = 0.6              # but never more: a high top speed mustn't make it spin
+BATT_STALE_S = 3.0          # it sends the battery's volts every second
+REST_S = 3.0                # the voltage dips under load: only believed this long after moving
+BATT_SMOOTH_S = 20.0
+BATT_SWAP_V = 1.0           # up this much at rest: another battery, or charged
+# 10 lithium-ion cells in a row at rest: volts -> percent. Nearly flat in the middle, so
+# the percent is a guide, not a fuel gauge.
+BATT_CURVE = ((30.0, 0), (34.5, 5), (36.8, 10), (37.4, 20), (37.7, 30), (37.9, 40), (38.2, 50),
+              (38.7, 60), (39.2, 70), (39.8, 80), (40.6, 90), (41.8, 100))
 FAULTS = {1: "a wheel isn't turning"}
 
 
@@ -53,6 +61,15 @@ def wheels(v, w, top):
     return round(left * k), round(right * k)
 
 
+def percent(volts):
+    if volts <= BATT_CURVE[0][0]:
+        return 0
+    for (v0, p0), (v1, p1) in zip(BATT_CURVE, BATT_CURVE[1:]):
+        if volts <= v1:
+            return round(p0 + (p1 - p0) * (volts - v0) / (v1 - v0))
+    return 100
+
+
 class MotorTrolley:
     hand_only = True         # TrolleyGate refuses every go-to
 
@@ -63,6 +80,8 @@ class MotorTrolley:
         self.fd = None
         self.state, self.msg = "idle", "Ready"
         self.heard, self.report = 0.0, None   # when it last reported, and what
+        self.volts, self.volts_at = None, 0.0  # the battery now, dips and all
+        self.rested, self.moved_at = None, 0.0 # ... and at rest, smoothed: for the percent
         self.want, self.last_drive = (0, 0), 0.0
         self.ending = []                       # stops and let-gos still to send
         for f in (self._read, self._write):
@@ -72,13 +91,16 @@ class MotorTrolley:
     def status(self):
         with self.lock:
             on = self._contact()
+            batt = on and time.time() - self.volts_at < BATT_STALE_S
             fix = self.fix() or {}
             if time.time() - fix.get("t", 0) > FIX_STALE_S:
                 fix = {}
             return {"lat": fix.get("lat"), "lon": fix.get("lon"), "heading": None,
                     "state": self.state if on else "none",
                     "msg": self.msg if on else "No contact with the motors",
-                    "label": None, "goal": None, "path": [], "eta_s": None, "battery": None,
+                    "label": None, "goal": None, "path": [], "eta_s": None,
+                    "battery": percent(self.rested) if batt else None,
+                    "volts": round(self.volts, 1) if batt else None,
                     "mph": self.report["mph"] if on else None,
                     "hand": True, "mock": False, "t": time.time()}
 
@@ -159,9 +181,12 @@ class MotorTrolley:
             time.sleep(1)
 
     def _got(self, line):
-        """A report: M <moving> <left %> <right %> <left mph> <right mph> <ms up> <fault>"""
+        """A report: M <moving> <left %> <right %> <left mph> <right mph> <ms up> <fault>
+        or the battery: B <1/100 V>"""
         f = (unframe(line) or "").split()
         try:
+            if len(f) == 2 and f[0] == "B":
+                return self._battery(int(f[1]) / 100)
             if len(f) != 8 or f[0] != "M":
                 return
             r = {"moving": f[1] == "1", "pct": (int(f[2]), int(f[3])),
@@ -170,9 +195,21 @@ class MotorTrolley:
             return
         with self.lock:
             old, self.report, self.heard = self.report, r, time.time()
+            if r["moving"]:
+                self.moved_at = self.heard
             if self.state != "manual":
                 return
             if old and r["up"] < old["up"]:
                 self._end("S", "stopped", "Stopped: the motor controller restarted")
             elif r["fault"]:
                 self._end("S", "stopped", f"Stopped: {FAULTS.get(r['fault'], 'motor fault')}")
+
+    def _battery(self, volts):
+        with self.lock:
+            now = time.time()
+            gap, self.volts, self.volts_at = now - self.volts_at, volts, now
+            if self.rested is None or gap > BATT_STALE_S:
+                self.rested = volts           # just started, or another battery
+            elif now - self.moved_at > REST_S:
+                diff = volts - self.rested
+                self.rested += diff if diff > BATT_SWAP_V else diff * min(1, gap / BATT_SMOOTH_S)

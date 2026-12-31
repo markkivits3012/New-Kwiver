@@ -4,6 +4,15 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Cart battery reading, Dec 31 2026 (code written, not wired or flashed)
+
+- Four 22k + 4.7k + 100 nF into **GPIO8** on the motor S3: wiring, the checks before
+  connecting it and calibration are in [motor/README.md](motor/README.md), "The battery reading".
+- The S3 sends volts in a message of its own, so S3 and Pi needn't be updated together.
+- Tested on the PC only (`motor/sim/test_link.py`).
+- **Next:** Mark wires it and measures the battery and the junction together; flash the S3,
+  update the Pi, correct `BATT_SCALE`.
+
 ## New home page, Dec 31 2026 (on the Pi and working)
 
 - From Mark's marked-up screenshot. The cart bar over the map is gone: **STOP takes the
@@ -15,8 +24,6 @@ what's next). Details belong in the docs it links to; keep this short.
 - Added to the mockup: **From tee** when there's no position; the stroke index under the hole number.
 - **Next tee, Green side and Come to me are off the screen** (they only ever worked with the
   mock trolley; the server still takes them). Hold the map, or Next tee on the remote.
-- The cart's battery reads "–" until something measures it (a divider on the 40 V
-  pack into the motor S3, sent in its report to the Pi).
 
 ## Cart speed setting, Dec 31 2026 (on the Pi and the S3; driven at 3 mph)
 

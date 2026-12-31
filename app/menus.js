@@ -504,7 +504,7 @@
     const tlost = T && (T.lost || T.state === "none");
     const trolley = T ? `<div class="card"><div class="cardhead"><i class="sdot ${tlost ? "bad" : "ok"}"></i>${T.hand ? "Motors" : "Trolley"}</div>
       ${row("Link", tlost ? "No contact" : T.mock ? "Mock (testing)" : "Connected")}
-      ${tlost ? "" : row("Doing", esc(T.msg)) + (T.battery != null ? row("Battery", `${T.battery}%`) : "")}</div>` : "";
+      ${tlost ? "" : row("Doing", esc(T.msg)) + (T.battery != null ? row("Battery", `${T.battery}%${T.volts != null ? ` · ${T.volts.toFixed(1)} V` : ""}`) : "")}</div>` : "";
     return `<div class="cols">
       <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${dot}"></i>GPS</div>
         ${row("Status", state)}${row("Satellites", sats)}${row("Accuracy", acc)}${row("Last fix", age)}${row("Position", pos)}</div>

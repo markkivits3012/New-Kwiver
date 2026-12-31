@@ -4,7 +4,7 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Cart speed setting, Dec 31 2026 (built, tested on the PC only)
+## Cart speed setting, Dec 31 2026 (on the Pi and the S3; not driven above 1.5 mph yet)
 
 - **Settings → Cart speed:** top speed with the joystick (0.5 to 4 mph) and driving itself
   (0.5 to 3), in steps of 0.5; both start at 1.5. Saved in `player.json` (`"speeds"`), used at once.
@@ -13,8 +13,10 @@ what's next). Details belong in the docs it links to; keep this short.
   together**, a mismatched pair doesn't move. The S3 itself refuses more than 4 mph;
   power cap 90% when holding a speed (was 30%), 30% for typed `F`/`B`/`L`/`R`.
 - Turning on the spot stays at 0.6 mph a wheel at any setting.
-- The cart drove well on the ground at 1.5 mph (Dec 31). **Next:** flash, update, then
-  `V 2`, `V 3`, `V 4` wheels off the ground; on the ground go up 0.5 at a time and try
+- The cart drove well on the ground at 1.5 mph (Dec 31). Bench, wheels off the
+  ground, pulses per 3 s run, left / right: `V 2` 76 / 76, `V 3` 116 / 114, `V 4` 157 / 155
+  (78 / 117 / 156 expected).
+- **Next:** the stick on the new version; then on the ground go up 0.5 at a time and try
   let-go and STOP at each: STOP brakes hard, which could skid the cart or trip the battery's
   protection at speed. A lost remote at 4 mph: about 2 s and 3 m to stop.
 

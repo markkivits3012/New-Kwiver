@@ -2,7 +2,7 @@
 # Fix touch that lands in the wrong spot (offset, stretched, mirrored or rotated).
 # Installs a libinput calibration matrix for the touchscreen (works under both
 # Wayland and X11 on Raspberry Pi OS). The six numbers come from the touch test
-# page: hold the GPS status line on the map for 3 s, tap the 5 crosses.
+# page: hold the row of dots on the map (bottom right) for 3 s, tap the 5 crosses.
 #
 #   sudo bash pi/set-touch.sh a b c d e f   # apply (stacks on top of an earlier fix)
 #   sudo bash pi/set-touch.sh reset         # back to the screen's own default

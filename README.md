@@ -40,7 +40,7 @@ course at 4× speed. Needs Python 3.8+ only, with no packages to install.
 
 ## Using it
 
-- **Touch in the wrong spot?** Hold the GPS status line (bottom right) for 3 s to
+- **Touch in the wrong spot?** Hold the row of dots (bottom right) for 3 s to
   open the touch test, tap the 5 crosses, and run the command it shows
   (`sudo bash pi/set-touch.sh ...`, then reboot). Buttons fire when you lift your
   finger, even if it slid a little.
@@ -53,9 +53,15 @@ app falls back to drawn shapes. **Settings → Map** picks between the two:
 plain shapes from OpenStreetMap, without trees; can be easier to read in bright
 sun). It's remembered. The 3D view and 3D flyovers still use the photo.
 
-- **Right panel:** hole number, par and yardage, plus yards to the back, center
-  and front of the green from the cart. With no GPS fix it measures from the tee.
-  With clubs in **My Bag**, a club is suggested under the Center number: the
+- **Right panel:** hole number (and stroke index), course, par and yardage, plus yards to
+  the back, center and front of the green from the cart. With no GPS fix it measures from
+  the tee and says **From tee**.
+- **Score button:** to par, holes played, gross and net so far; tap it for the card. While
+  the cart moves, and for 3 s after, **STOP** takes its place.
+- **Dots at the bottom:** GPS, cart and remote, green when connected (for GPS: a position)
+  and red when not, with the cart's and the remote's battery. The real cart's shows "–":
+  nothing measures its battery yet. The GPS details are in Settings.
+- With clubs in **My Bag**, a club is suggested beside the Front number: the
   shortest club whose carry reaches the next shot's target (within 3 yd), else
   the longest. The target is the nearest aim point still ahead of you (shown as
   "3 wood · aim 230"), else the pin. None is shown inside 20 yd.
@@ -139,9 +145,9 @@ will work:
 python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --trolley-speedup 4
 ```
 
-- A bar along the bottom of the map: **STOP** (one touch), **Next tee**,
-  **Green side** and **Come to me**. Every "go" needs a second **Send** tap and
-  is dropped after 6 s without one.
+- **STOP** (one touch) shows in place of the Score button while it moves, with what it's
+  doing and the ETA, and always on the Menu, Score and Settings pages. To send it
+  somewhere, hold the map, or press **Next tee** on the remote.
 - **Hold the map for a second**, zoomed or not, to send the trolley to that spot:
   a pin drops, and **Send cart** appears if the trolley may go there (else the
   reason). Tap it and the handheld remote asks; **only GO on the remote starts
@@ -149,8 +155,7 @@ python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --trolley-speed
   has moved, and it needs a linked remote. `--mock-remote` pretends to be one
   (`--mock-answer go`, `cancel` or `none`). Without a trolley, holding does nothing
   special.
-- The trolley (orange arrow) shows its planned route and goal on the map. The
-  status line shows what it's doing, the ETA and the battery.
+- The trolley (orange arrow) shows its planned route and goal on the map.
 - **The server checks every goal.** It refuses greens (+3 m), tee boxes
   (+1 m), bunkers (+1 m), water and wetlands (+5 m), anything off the course,
   anything over 800 m away, and commands sent faster than once a second. Named

@@ -40,7 +40,7 @@
   let history = null;          // /api/rounds: finished rounds, newest first
   let histSel = 0, histPage = 0;
   let bag = { clubs: {} };     // /api/bag: {club: carry yards}
-  let remote = null;           // /api/remote: the handheld remote's link, while Settings is open
+  let remote = null;           // /api/remote: the handheld remote's link
   let upd = null;              // /api/updates: cart id, pairing, download progress, while Course updates is open
   let pairBuf = "";
   let lastDetect = 0;
@@ -265,7 +265,7 @@
       menu: () => [menuTools(), menuHtml()],
       score: () => [scoreTools(), scoreHtml()],
       history: () => [back("btnscore", "Score"), historyHtml()],
-      settings: () => ["", settingsHtml()],
+      settings: () => [CREDITS, settingsHtml()],
       bag: () => [`<span class="chipinfo">Tap a club to set its carry</span>` + back("btnsettings", "Settings"), bagHtml()],
       wifi: () => [wifiTools(), wifiHtml()],
       speed: () => [back("btnsettings", "Settings"), speedHtml()],
@@ -347,7 +347,7 @@
     }).join("");
     const est = teeSets[0] && teeSets[0].est;
     return `<div class="cols">${left}
-      <div class="col"><div class="eyebrow">TEES</div><div class="list">${tees}</div>
+      <div class="col"><div class="eyebrow teehead">TEES<span class="credits">Map © OpenStreetMap contributors · USDA NAIP · USGS</span></div><div class="list">${tees}</div>
         ${est ? `<p class="note">Tees and yards are estimated from the map. Add this course's scorecard for exact yards, slope and rating.</p>` : ""}
       </div></div>`;
   }
@@ -467,6 +467,8 @@
     const d = v - p;
     return d <= -2 ? "eagle" : d === -1 ? "birdie" : d === 0 ? "par" : d === 1 ? "bogey" : "double";
   }
+
+  const CREDITS = `<span class="credits">Map data © OpenStreetMap contributors<br>Imagery: USDA NAIP · Terrain: USGS</span>`;
 
   function settingsHtml() {
     const rx = A.rx(), f = A.fix(), now = Date.now();
@@ -832,10 +834,13 @@
     toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
   }
 
-  // Score button: to-par so far while a round is going
+  // Score button: how the round stands, without opening the page
   function badge() {
-    const t = totals();
-    $("btnscorelabel").textContent = round && t.played ? `Score ${fmtPar(t.toPar)}` : "Score";
+    const t = totals(), el = $("scoreinfo");
+    el.className = t.played ? "" : "none";
+    el.innerHTML = !t.played ? "No scores yet"
+      : `<span class="${t.toPar > 0 ? "over" : t.toPar < 0 ? "under" : ""}">${fmtPar(t.toPar)}</span> Through ${t.played}<br>Gross ${t.gross}`
+        + (t.net == null ? "" : `<br>Net <small>(HCP ${t.ch < 0 ? `+${-t.ch}` : t.ch})</small> ${t.net}`);
   }
 
   // ---- input: buttons fire on release (resistive screen, see onTap in app.js) ---------
@@ -974,8 +979,13 @@
   onRelease($("coursebanner"), act);
 
   A.hooks.render = () => { badge(); suggestClub(); };
+  A.hooks.toast = toast;
+  $("coursename").textContent = C.name.replace(/ Golf (Course|Club)$/, "");
   setInterval(() => {
-    if (open === "settings") api("/api/remote").then(r => { remote = r; }, () => { remote = null; });
+    api("/api/remote").then(r => { remote = r; }, () => { remote = null; }).then(() => {
+      const on = !!remote && remote.state === "linked";
+      A.indicate("remote", on, on ? remote.bat : null);
+    });
     if (open === "updates") { pollUpdates(); pollWifi(); }
     if (open === "wifi") pollWifi();
     if (open === "settings" || open === "menu" || open === "updates" || open === "wifi") draw();

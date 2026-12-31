@@ -60,21 +60,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-    <!-- self-driving trolley controls; shown only when the server has a trolley -->
-    <div id="trolleybar" hidden>
-      <div id="trolleystate"><span id="tdot"></span><span id="ttext">Trolley</span></div>
-      <div id="confirm" hidden>
-        <span id="confirmtext"></span>
-        <button id="confirmyes" class="tbtn go">Send</button>
-        <button id="confirmno" class="tbtn">Cancel</button>
-      </div>
-      <div id="tbtns">
-        <button id="tstop" class="tbtn stop">STOP</button>
-        <button class="tbtn" data-target="next_tee">Next tee</button>
-        <button class="tbtn" data-target="green_side">Green side</button>
-        <button class="tbtn" data-target="golfer">Come to me</button>
-      </div>
-    </div>
   </div>
   <aside id="panel">
     <div id="holehead">
@@ -84,36 +69,49 @@
       <div id="holeid">
         <div class="eyebrow">HOLE</div>
         <div id="holeno">1</div>
-        <div id="holemeta"><span id="holepar" class="chip">PAR 4</span><span id="holeyds">380 yds</span></div>
+        <div id="holesi"></div>
       </div>
       <button id="next" class="nav" aria-label="Next hole">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
       </button>
     </div>
+    <div id="holebar"><span id="coursename"></span><span id="holepar" class="chip">PAR 4</span><span id="holeyds">380 yds</span></div>
     <div id="yardages">
-      <div class="yrow"><span class="ylabel">Back</span><span id="yback" class="yval small">--</span></div>
-      <div class="yrow center"><span class="ylabel">Center</span><span id="ycenter" class="yval">--</span>
-        <span id="club" hidden></span></div>
-      <div class="yrow"><span class="ylabel">Front</span><span id="yfront" class="yval small">--</span></div>
+      <span id="fromtee" hidden>From tee</span>
+      <span id="yback" class="yval small">--</span>
+      <span class="ylabel">Center</span><span id="ycenter" class="yval">--</span>
+      <span id="club" hidden></span><span id="yfront" class="yval small">--</span>
     </div>
     <div id="toolbar">
       <button id="btnmenu" class="toolbtn" aria-label="Menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         <span>Menu</span>
       </button>
-      <button id="btnscore" class="toolbtn" aria-label="Score">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
-        <span id="btnscorelabel">Score</span>
-      </button>
       <button id="btnsettings" class="toolbtn" aria-label="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
         <span>Settings</span>
       </button>
+      <button id="btnscore" class="toolbtn" aria-label="Score">
+        <span class="scoreicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Score</span>
+        <span id="scoreinfo"></span>
+      </button>
+      <!-- in the Score button's place while the cart moves (app.js) -->
+      <button id="tstop" class="tbtn stop" hidden>STOP<small id="stoptext"></small></button>
     </div>
+    <!-- connected or not, and the batteries -->
     <div id="status">
-      <span id="gpsdot"></span><span id="gpstext">Waiting for GPS…</span>
+      <div class="ind" id="indgps" aria-label="GPS"><i></i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7L9 3 5 7l4 4M17 11l4 4-4 4-4-4M8 12l4 4 6-6-4-4zM16 8l3-3M9 21a6 6 0 0 0-6-6"/></svg></div>
+      <div class="ind" id="indcart" aria-label="Cart"><i></i>
+        <svg viewBox="14 6 136 136" fill="none" stroke="currentColor" stroke-linecap="round"><g transform="translate(166 0) scale(-1 1)">
+          <path stroke-width="9" d="M104 96L122 26L142 18M52 100L34 122"/><path stroke-width="28" stroke-linecap="butt" d="M52 100L88 40"/>
+          <path stroke-width="6" d="M80 34L88 18M92 38L102 22"/><path stroke-width="12" d="M46 106L112 100"/>
+          <circle cx="112" cy="116" r="17" stroke-width="9" fill="#0c1510"/><circle cx="34" cy="126" r="8" stroke-width="8"/></g></svg>
+        <span class="batt"></span></div>
+      <div class="ind" id="indremote" aria-label="Remote"><i></i>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6.5" y="1.5" width="11" height="21" rx="3"/><circle cx="12" cy="8" r="2.4"/><path d="M10 15h4M10 18.5h4"/></svg>
+        <span class="batt"></span></div>
     </div>
-    <div id="credits">Map data © OpenStreetMap contributors<br>Imagery: USDA NAIP · Terrain: USGS</div>
   </aside>
   <!-- Menu / Score / Settings screens (menus.js), over everything but STOP -->
   <section id="sheet" hidden>

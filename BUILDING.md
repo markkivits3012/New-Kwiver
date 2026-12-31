@@ -293,7 +293,7 @@ Example with per-tee par and stroke index:
 
 If taps land in the wrong spot:
 
-1. On the map, **hold the GPS status line** (bottom right) for 3 seconds. The
+1. On the map, **hold the row of dots** (bottom right) for 3 seconds. The
    touch test opens.
 2. Tap the 5 crosses. The page shows a command like
    `sudo bash pi/set-touch.sh 1.02 0.01 -0.03 ...`.

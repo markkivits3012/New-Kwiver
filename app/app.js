@@ -122,7 +122,6 @@
   let videoToken = 0;    // bumps on every start/stop so stale video events are ignored
   let trolley = null;    // latest trolley status from the server, or null if there's no trolley
   let trolleyAt = 0;     // when that status arrived (ms)
-  let pending = null;    // command waiting for its confirm tap: {body, timer}
 
   const $ = id => document.getElementById(id);
   const canvas = $("map"), ctx = canvas.getContext("2d");
@@ -155,12 +154,9 @@
     };
   }
 
-  // Whole hole, tee at the bottom and pin at the top (above the trolley bar, if shown).
+  // Whole hole, tee at the bottom and pin at the top.
   function fitCam(h) {
-    const W = canvas.width, o = h.line[0];
-    const bar = $("trolleybar");
-    const inset = bar && !bar.hidden ? bar.offsetHeight + 16 : 0; // floating dock + its margins
-    const H = canvas.height - inset;
+    const W = canvas.width, H = canvas.height, o = h.line[0];
     const hdg = Math.atan2(h.pin.x - o.x, h.pin.y - o.y);
     const local = makeView({ c: o, hdg, s: 1, ay: 0 });
     const pts = h.line.concat(h.green || [], h.tees, h.targets).map(p => local.toScreen(p));
@@ -168,7 +164,7 @@
     const x0 = Math.min(...pts.map(p => p.x)) - pad, x1 = Math.max(...pts.map(p => p.x)) + pad;
     const y0 = Math.min(...pts.map(p => p.y)) - pad, y1 = Math.max(...pts.map(p => p.y)) + pad;
     const s = Math.min(W / (x1 - x0), H / (y1 - y0));
-    return { c: local.toWorld((x0 + x1) / 2, (y0 + y1) / 2), hdg, s, ay: H / 2 / canvas.height };
+    return { c: local.toWorld((x0 + x1) / 2, (y0 + y1) / 2), hdg, s, ay: 0.5 };
   }
 
   // Google Earth LookAt -> flat camera. Earth's tilted view sees far ahead of the
@@ -354,7 +350,7 @@
     const d = Math.max(dist(o, h.pin), 1), ux = (h.pin.x - o.x) / d, uy = (h.pin.y - o.y) / d;
     const eye = { x: o.x - ux * LIVE3D_BACK_M, y: o.y - uy * LIVE3D_BACK_M };
     eye.z = v3d.heightAt(o) + LIVE3D_UP_M;
-    // aim a little short of the pin: the hole fills the view and the flag sits above the trolley dock
+    // aim a little short of the pin: the hole fills the view and the flag stays clear of the bottom edge
     const aim = { x: o.x + (h.pin.x - o.x) * LIVE3D_AIM, y: o.y + (h.pin.y - o.y) * LIVE3D_AIM };
     v3d.setView(eye, { ...aim, z: v3d.heightAt(aim) });
     v3d.render();
@@ -675,7 +671,8 @@
     const si = (teeSet && teeSet.hcp && teeSet.hcp[idx]) || h.hcp;
     $("holepar").textContent = `PAR ${par ?? "?"}`;
     const yards = teeSet && teeSet.yards ? teeSet.yards[idx] : h.yards;
-    $("holeyds").textContent = `${yards} yds` + (si ? ` · SI ${si}` : "");
+    $("holeyds").textContent = `${yards} yds`;
+    $("holesi").textContent = si ? `SI ${si}` : "";
     const o = origin();
     $("ycenter").textContent = yd(dist(o, h.pin));
     const d = greenDepth(o, h);
@@ -689,27 +686,22 @@
                        `<div class="row">Point to pin<b>${yd(dist(tap, h.pin))}</b></div>`;
     } else info.hidden = true;
 
-    const dot = $("gpsdot"), txt = $("gpstext");
-    if (!fix || Date.now() - fix.t > STALE_MS) {
-      // say why there's no position: no receiver at all, or one still finding satellites
-      if (rx && rx.device && !rx.sim) {
-        const n = rx.seen || 0;
-        dot.className = "weak"; txt.textContent = `Searching · ${n} sat${n === 1 ? "" : "s"} – from tee`; // one line at 800x480
-      } else if (rx && !rx.sim) {
-        dot.className = ""; txt.textContent = rx.gpsd ? "No GPS device – yards from tee" : "GPS service down – from tee";
-      } else {
-        dot.className = ""; txt.textContent = fix ? "GPS lost – yards from tee" : "No GPS – yards from tee";
-      }
-    } else if (dist(fix.p, courseCenter) > OFF_COURSE_M) {
-      dot.className = "weak"; txt.textContent = "Off course – yards from tee";
-    } else {
-      const acc = fix.acc ? Math.round(fix.acc * YD) : null;
-      dot.className = acc != null && acc > 10 ? "weak" : "ok";
-      txt.textContent = "GPS" + (acc != null ? ` ±${acc} yd` : "") + (fix.sim ? " (sim)" : "");
-    }
+    // the yards above are from the tee without a position on the course: say so
+    const live = !!fix && Date.now() - fix.t < STALE_MS;
+    $("fromtee").hidden = live && dist(fix.p, courseCenter) <= OFF_COURSE_M;
+    indicate("gps", live);
   }
 
-  function render() { updatePanel(); updateTrolleyBar(); draw(); hooks.render(); }
+  // a dot at the bottom of the panel: connected or not, and a battery (null = not known)
+  function indicate(what, ok, bat) {
+    const el = $(`ind${what}`), b = el.querySelector(".batt");
+    el.classList.toggle("ok", ok);
+    if (!b) return;
+    b.classList.toggle("low", bat != null && bat <= 20);
+    b.innerHTML = `<b><u style="width:${bat ?? 0}%"></u></b>${bat == null ? "–" : `${bat}%`}`;
+  }
+
+  function render() { updatePanel(); updateCart(); draw(); hooks.render(); }
 
   function setHole(i) {
     idx = (i + holes.length) % holes.length;
@@ -795,28 +787,22 @@
   // Present only when the server has one (/api/trolley answers). The server
   // checks every goal against the keep-out map; this side just asks.
   const TROLLEY_STALE_MS = 3000;   // no status for this long -> show "no contact"
-  const CONFIRM_MS = 6000;         // an unconfirmed command is dropped after this
+  const STOP_LINGER_MS = 3000;     // STOP stays this long after the cart was last moving
 
   function startTrolley() {
     if (!location.protocol.startsWith("http") || !window.EventSource) return;
     const es = new EventSource("/api/trolley");
     es.onmessage = e => {
-      const first = !trolley, T = JSON.parse(e.data);
-      if (first && T.state === "none") return; // motors never heard: none on this cart, as far as we know
+      const T = JSON.parse(e.data);
+      if (!trolley && T.state === "none") return; // motors never heard: none on this cart, as far as we know
       trolley = T;
       trolleyAt = Date.now();
       followAsk(trolley.ask);
-      if (first) {
-        $("trolleybar").hidden = false;
-        if (T.hand) for (const b of document.querySelectorAll("#tbtns [data-target]")) b.hidden = true;
-        document.body.classList.add("has-trolley");
-        if (!flight && !videoOn) wholeHole(); // make room for the bar
-      }
-      updateTrolleyBar();
+      updateCart();
       if (!flight && !videoOn) draw();
     };
     // a 404 closes the stream for good (no trolley); other errors retry on their own
-    setInterval(() => { if (trolley) post("heartbeat", {}); updateTrolleyBar(); }, 1000);
+    setInterval(() => { if (trolley) post("heartbeat", {}); updateCart(); }, 1000);
   }
 
   function post(what, body) {
@@ -827,51 +813,32 @@
     }).then(r => r.json()).catch(() => ({ ok: false, msg: "No contact with the trolley." }));
   }
 
-  let note = null; // short-lived reply from the server, shown instead of the status
+  // STOP takes the Score button's place while the cart moves. If contact is lost on the
+  // move it stays, until the cart is heard again and is at rest.
+  let moving = false, movedAt = 0;
 
-  function updateTrolleyBar() {
+  function updateCart() {
     placeSpot();
-    if (!trolley) return;
-    const lost = Date.now() - trolleyAt > TROLLEY_STALE_MS;
-    const T = trolley;
-    let text = lost ? "No contact with the trolley"
-      : T.msg + (T.eta_s != null ? ` · ${Math.max(1, Math.round(T.eta_s / 60))} min` : "") + (T.battery != null ? ` · ${T.battery}%` : "");
-    if (note && Date.now() < note.until) text = note.text;
-    $("ttext").textContent = (T.mock ? "Mock trolley: " : T.hand ? "Cart: " : "Trolley: ") + text;
-    $("tdot").className = lost || T.state === "none" ? "lost" : T.state;
-    for (const b of document.querySelectorAll("#tbtns .tbtn:not(.stop)")) b.disabled = lost;
-  }
-
-  function say(text) { note = { text, until: Date.now() + 5000 }; updateTrolleyBar(); }
-
-  const TARGET_NAMES = { next_tee: "to the next tee", green_side: "beside this green",
-                         golfer: "to you" };
-
-  function askToSend(target) {
-    const body = { cmd: "goto", target, hole: holes[idx].no };
-    cancelConfirm();
-    $("confirmtext").textContent = `Send the trolley ${TARGET_NAMES[target]}?`;
-    $("confirm").hidden = false;
-    pending = { body, timer: setTimeout(cancelConfirm, CONFIRM_MS) };
-  }
-
-  function cancelConfirm() {
-    if (pending) clearTimeout(pending.timer);
-    pending = null;
-    $("confirm").hidden = true;
-  }
-
-  function sendPending() {
-    if (!pending) return;
-    const body = pending.body;
-    cancelConfirm();
-    post("cmd", body).then(r => say(r.msg));
+    const T = trolley, lost = !T || T.state === "none" || Date.now() - trolleyAt > TROLLEY_STALE_MS;
+    indicate("cart", !lost, T && !lost ? T.battery : null);
+    if (!T) return;
+    if (!lost) {
+      const was = moving;
+      moving = T.state === "manual" || T.state === "driving";
+      if (moving || was) movedAt = Date.now();
+      if (was && !moving && T.msg.startsWith("Stopped:")) hooks.toast(T.msg); // it stopped by itself: say why
+    }
+    const show = moving || Date.now() - movedAt < STOP_LINGER_MS;
+    $("tstop").hidden = !show;
+    $("btnscore").hidden = show;
+    $("stoptext").textContent = lost ? "No contact with the cart"
+      : T.state === "manual" && T.mph ? `${((T.mph[0] + T.mph[1]) / 2).toFixed(1)} mph`
+      : T.msg + (T.eta_s != null ? ` · ${Math.max(1, Math.round(T.eta_s / 60))} min` : "");
   }
 
   function stopTrolley() {
-    cancelConfirm();
     setSpot(null);
-    post("cmd", { cmd: "stop" }).then(r => say(r.ok ? "Stopped." : r.msg));
+    post("cmd", { cmd: "stop" }).then(r => { if (!r.ok) hooks.toast(r.msg); });
   }
 
   // ---- a spot held on the map -----------------------------------------------------
@@ -933,19 +900,19 @@
     setSpot({ p: spot.p, state: "said", text: a.msg }, 5000);
   }
 
-  // beside the pin, clear of the map buttons, the dock and any banner
+  // beside the pin, clear of the map buttons and any banner
   function placeSpot() {
     const el = $("spot");
     el.hidden = !spot || !!flight || videoOn || !!mode3d;
     if (el.hidden) return;
     const s = view.toScreen(spot.p), w = el.offsetWidth, h = el.offsetHeight, W = canvas.width;
-    const bar = $("trolleybar"), low = (bar.hidden ? canvas.height : bar.offsetTop) - h - 8;
+    const low = canvas.height - h - 8;
     const top = Math.max(8, ...[...document.querySelectorAll("#mapwrap .banner:not([hidden])")]
       .map(b => b.offsetTop + b.offsetHeight + 8));
     let y = s.y - h - 46;                      // above the pin's head...
     if (y < top) y = s.y + 18;                 // ...or below its foot
     y = Math.max(top, Math.min(low, y));
-    const right = y < 206 ? W - 196 : W - 8;   // Flyover, 3D and recenter are up there
+    const right = y < 214 ? W - 94 : W - 8;   // Flyover, 3D and recenter are up there
     const x = Math.max(8, Math.min(right - w, s.x - w / 2));
     el.style.left = `${Math.round(x)}px`;
     el.style.top = `${Math.round(y)}px`;
@@ -1090,25 +1057,20 @@
   ui3d.addEventListener("pointerdown", () => (mode3d === "fly" ? stopFlyover() : toggle3d())); // tap 3D to leave it
   video.addEventListener("pointerdown", () => stopFlyover()); // tap the clip to skip it
   $("tstop").addEventListener("pointerdown", stopTrolley);  // on touch-down: no waiting for release
-  for (const b of document.querySelectorAll("#tbtns [data-target]")) {
-    onTap(b, () => askToSend(b.dataset.target));
-  }
-  onTap($("confirmyes"), sendPending);
-  onTap($("confirmno"), cancelConfirm);
   onTap($("spotgo"), askSpot);
   onTap($("spotno"), dropSpot);
   onTap($("holepromptgo"), () => { if (prompt != null) setHole(prompt); });
   onTap($("holepromptno"), () => { declined = prompt; showPrompt(null); });
-  // hold the GPS status line for 3 s: the touch calibration page
+  // hold the row of dots at the bottom for 3 s: the touch calibration page
   let holdTimer = null;
   $("status").addEventListener("pointerdown", () => { holdTimer = setTimeout(() => { location.href = "touchtest.html"; }, 3000); });
   for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("status").addEventListener(ev, () => clearTimeout(holdTimer));
   window.addEventListener("resize", resize);
-  setInterval(updatePanel, 2000); // flips status to "GPS lost" when fixes stop
+  setInterval(updatePanel, 2000); // the GPS dot goes red when fixes stop
   document.addEventListener("contextmenu", e => e.preventDefault());
 
   // What menus.js (Menu, Score, Settings) reads and calls. It sets the hooks.
-  const hooks = { render() {}, fix() {} };
+  const hooks = { render() {}, fix() {}, toast() {} };
   window.APP = {
     hooks, holes, YD, STALE_MS,
     hole: () => idx,
@@ -1121,6 +1083,7 @@
     rx: () => rx,
     trolley: () => (trolley && Date.now() - trolleyAt < TROLLEY_STALE_MS ? trolley : trolley && { lost: true }),
     mapTeeSets,
+    indicate,
     stopTrolley: () => stopTrolley(),
     setTees(t) { teeSet = t; render(); },
     hasPhoto: aerial.length > 0,

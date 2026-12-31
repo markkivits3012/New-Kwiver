@@ -90,7 +90,7 @@ void brakeOut(const Motor &m, bool on) {
 
 #if defined(ESP32)
 // One hall wire per motor pulses as its wheel turns (0-5 V, so through a divider, see
-// README.md). Only measured for now; speed control comes next.
+// README.md). holdSpeed() works from these.
 static const uint8_t PULSE_PIN[2] = {7, 41};  // left, right
 // Fitting other wheels: change WHEEL_IN only (10 in ones: about 31.4).
 static const float WHEEL_IN = 20.25;       // distance around, inches (measured)
@@ -282,12 +282,20 @@ void driveMph(float left, float right, uint32_t ms = RUN_MS) {
 static const uint8_t PI_RX = 18, PI_TX = 17;
 static const uint32_t PI_RUN_MS = 600;     // it repeats every 100 ms: silent this long = stop
 static const uint32_t PI_REPORT_MS = 200;
-// The Pi sends each wheel -100 to 100; what 100 means is decided here. Plain power until
-// BOTH wheels' hall wires are connected, then true: a set speed, held uphill too. (With
-// one missing, every drive would end in "no pulses" after 2 s.)
-static const bool PI_HOLDS_SPEED = false;
+// The Pi sends each wheel -100 to 100; what 100 means is decided here. True: a set speed,
+// held uphill too; needs BOTH wheels' hall wires (with one missing, every drive ends in
+// "no pulses" after 2 s). False: plain power.
+static const bool PI_HOLDS_SPEED = true;
 static const float PI_FULL_PCT = 20;       // about 1.2 mph unloaded; never past MAX_PCT
 static const float PI_FULL_MPH = MAX_MPH;
+
+// Speeds under MIN_MPH can't be held. Dropping them all would leave half the stick dead when
+// turning on the spot, so from half of it up a wheel goes at MIN_MPH.
+float piMph(int pct) {
+  float mph = pct * PI_FULL_MPH / 100;
+  if (fabsf(mph) >= MIN_MPH) return mph;
+  return fabsf(mph) < MIN_MPH / 2 ? 0 : mph > 0 ? MIN_MPH : -MIN_MPH;
+}
 
 void piCommand(const pilink::Command &c) {
   if (c.kind == pilink::STOP) {
@@ -297,7 +305,7 @@ void piCommand(const pilink::Command &c) {
     if (running) easeOff("the Pi let go");
     fault = 0;
   } else if (c.kind == pilink::DRIVE && !fault) {  // after a fault it must let go first
-    if (PI_HOLDS_SPEED) driveMph(c.left * PI_FULL_MPH / 100, c.right * PI_FULL_MPH / 100, PI_RUN_MS);
+    if (PI_HOLDS_SPEED) driveMph(piMph(c.left), piMph(c.right), PI_RUN_MS);
     else drive(lroundf(c.left * PI_FULL_PCT / 100), lroundf(c.right * PI_FULL_PCT / 100), PI_RUN_MS);
   }
 }

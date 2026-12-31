@@ -13,8 +13,10 @@ what's next). Details belong in the docs it links to; keep this short.
   Checksummed lines; the S3 stops 0.6 s after the Pi's last command, the Pi 0.6 s
   after the remote's. STOP brakes at once. Hand driving only: every go-to is
   refused, and the keep-out map does **not** stop it.
-- Full stick = 20% power (`PI_FULL_PCT`). When both hall wires are in: `PI_HOLDS_SPEED`
-  true, then it holds mph.
+- **Full stick = 1.5 mph, held** (`PI_HOLDS_SPEED`, on since Dec 30); half that in reverse,
+  0.6 mph each way turning on the spot. A light push gives 0.3 mph, the slowest it can hold.
+  Tested on the PC with simulated wheels; on the S3 since Dec 31, where
+  `V 1` ran both wheels; the stick itself is untested.
 - Tested on the PC: the real firmware against the Pi's real code
   (`motor/sim/test_link.py`), the screen; the serial code on the Pi with a fake port.
 - **Bench, Dec 29 (wheels off the ground, from the S3's monitor):**
@@ -24,9 +26,7 @@ what's next). Details belong in the docs it links to; keep this short.
   - **Speed control on both wheels:** pulses per 3 s run, left / right: `V 0.5`
     15 / 15, `V 1` 36 / 35, `V 1.5` 55 / 55 (about 20 / 39 / 59 at full speed
     for 3 s; the ramp takes some). Both within one pulse of each other.
-  - Both hall wires are in now, so `PI_HOLDS_SPEED` can go true (the joystick
-    then asks for mph, not power): not changed yet.
-- **Next, in this order:** flash the S3 (if it isn't on 4236529); update the Pi, then
+- **Next, in this order:** update the Pi, then
   `sudo bash tashua-golf-map/pi/gpio-serial.sh && sudo reboot`; wire the three
   wires with everything off; wheels **off the ground**: stick each way, let go, STOP,
   then pull the Pi's wire and the remote's power while driving: it must stop each time.

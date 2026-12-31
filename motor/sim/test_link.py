@@ -2,7 +2,7 @@
 """Test the Pi's link to the motor controller on a PC: the real src/main.cpp, built
 with a stand-in Arduino.h, against the real server/motorlink.py and TrolleyGate.
 
-    python motor/sim/test_link.py        # takes about 20 s
+    python motor/sim/test_link.py        # takes about 45 s
 
 Needs zig:  python -m pip install ziglang
 """
@@ -24,7 +24,27 @@ MAIN = r'''
 #include "../src/main.cpp"
 int pins[64], pwm[4];
 Port Serial, Serial1;
-int main() {
+
+// Wheels that turn: pulses follow the power as measured on the bench, times a load factor
+// (1 = as measured, less = harder to turn, 0 = no pulses at all).
+float load[2] = {1, 1};
+void turnWheels() {
+  static float speed[2], part[2];
+  static uint32_t last = micros();
+  uint32_t now = micros();
+  float dt = (now - last) / 1e6f;
+  last = now;
+  for (int i = 0; i < 2; i++) {
+    bool braked = !pins[motors[i].brake];
+    float goal = braked ? 0 : pwm[i] / 10.23f * PPS_PER_PCT * load[i];
+    speed[i] += (goal - speed[i]) * min(1.0f, dt / (braked ? 0.03f : 0.15f));
+    part[i] += speed[i] * dt;
+    if (part[i] >= 1) part[i] -= 1, pulses[i] = pulses[i] + 1, pulseUs[i] = now;
+  }
+}
+
+int main(int argc, char **argv) {
+  for (int i = 0; i < 2 && i + 1 < argc; i++) load[i] = atof(argv[i + 1]);
 #ifdef _WIN32
   _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 #endif
@@ -36,6 +56,7 @@ int main() {
   }).detach();
   setup();
   for (uint32_t last = 0;; delay(1)) {
+    turnWheels();
     loop();
     if (millis() - last >= 20) last = millis(), fprintf(stderr, "PINS %d %d %d %d %d %d\n",
         pwm[0], pins[5], pins[6], pwm[1], pins[2], pins[42]), fflush(stderr);
@@ -46,8 +67,8 @@ int main() {
 
 class S3:
     """The firmware, running."""
-    def __init__(self, exe):
-        self.p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    def __init__(self, exe, *load):
+        self.p = subprocess.Popen([exe, *map(str, load)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, bufsize=0)
         self.pins, self.said = [0] * 6, []
         threading.Thread(target=self._watch, daemon=True).start()
@@ -113,7 +134,7 @@ def main():
         ok(f"refuses: {name}", s3.wheel(0) == s3.wheel(1) == "braked")
     s3.raw(b"\x00\xff$$D 1" + good)
     time.sleep(0.45)
-    ok("takes a good line after noise", s3.wheel(0) == s3.wheel(1) == 10, s3.pins)
+    ok("takes a good line after noise", s3.wheel(0) == s3.wheel(1) == 12, s3.pins)
     t = until(lambda: s3.wheel(0) == s3.wheel(1) == "braked", 3)
     ok("Pi goes silent: slows and brakes by itself", t and t < 0.8, f"{t} s more")
 
@@ -145,19 +166,30 @@ def main():
             time.sleep(0.2)
 
     both = lambda: (s3.wheel(0), s3.wheel(1))  # noqa: E731
-    push(1, 0, 1)
-    ok("full forward", both() == (20, 20) and st() == "manual", both())
+    mph = lambda: g.status()["mph"]  # noqa: E731
+
+    def near(l, r, tol=0.12):   # measured speeds; they have no sign, the power does
+        return all(abs(a - b) <= tol for a, b in zip(mph(), (l, r)))
+
+    push(1, 0, 3)
+    ok("full forward: 1.5 mph", near(1.5, 1.5) and min(both()) > 0 and st() == "manual", (mph(), both()))
     g.drive(0, 0), g.drive(0, 0)
     t = until(lambda: both() == ("braked", "braked"), 2)
-    ok("let go: slows, then brakes", t and 0.2 < t < 0.7 and st() == "idle", f"{t} s")
-    push(-1, 0, 1.4)
-    ok("back, at half speed", both() == (-10, -10), both())
+    ok("let go: slows, then brakes", t and 0.2 < t < 0.9 and st() == "idle", f"{t} s")
+    push(-1, 0, 3)
+    ok("back, at half speed", near(0.75, 0.75) and max(both()) < 0, (mph(), both()))
     g.drive(0, 0), time.sleep(0.8)
-    push(0, 1, 1)
-    ok("stick right: turns right on the spot", both() == (8, -8), both())
+    push(0, 1, 3)
+    ok("stick right: turns right on the spot", near(0.6, 0.6) and both()[0] > 0 > both()[1], (mph(), both()))
     g.drive(0, 0), time.sleep(0.8)
-    push(1, -0.5, 1)
-    ok("forward and left: right wheel faster", both()[0] < both()[1] == 20, both())
+    push(0, 0.3, 3)
+    ok("a little right: slowest speed, not dead", near(0.3, 0.3) and both()[0] > 0 > both()[1], (mph(), both()))
+    g.drive(0, 0), time.sleep(0.8)
+    push(0.05, 0, 1)
+    ok("hardly pushed: stays braked", both() == ("braked", "braked"), both())
+    g.drive(0, 0), time.sleep(0.8)
+    push(1, -0.5, 3)
+    ok("forward and left: right wheel faster", near(1.0, 1.5) and min(both()) > 0, (mph(), both()))
 
     push(1, 0, 0.6)
     g.command({"cmd": "stop"}, by="remote")
@@ -167,9 +199,9 @@ def main():
     ok("still pushed after STOP: stays braked", both() == ("braked", "braked") and st() == "stopped")
     g.drive(0, 0)
     push(1, 0, 1)
-    ok("let go and pushed again: drives", both() == (20, 20))
+    ok("let go and pushed again: drives", min(both()) > 0, both())
     t = until(lambda: both() == ("braked", "braked"), 3)
-    ok("remote goes silent: stops", t and t < 1.2 and "remote" in g.status()["msg"], f"{t} s, {g.status()['msg']}")
+    ok("remote goes silent: stops", t and t < 1.5 and "remote" in g.status()["msg"], f"{t} s, {g.status()['msg']}")
 
     for cmd in ({"cmd": "goto", "target": "next_tee", "hole": 1}, {"cmd": "check", "lat": 41, "lon": -73},
                 {"cmd": "ask", "lat": 41, "lon": -73}):
@@ -188,6 +220,24 @@ def main():
     ok("controller gone: no contact", st() == "none", g.status()["msg"])
     ends["s3"] = s3 = S3(exe)
     ok("comes back", until(lambda: st() != "none", 5) is not None, g.status()["msg"])
+
+    def swap(*load):         # the same cart, with wheels that turn less easily
+        ends["s3"].p.kill()
+        until(lambda: st() == "none", 3)
+        ends["s3"] = S3(exe, *load)
+        until(lambda: st() != "none", 5)
+        g.drive(0, 0), time.sleep(0.3)
+        return ends["s3"]
+
+    s3 = swap(1, 0.7)
+    push(0.5, 0, 6)
+    ok("right wheel harder to turn: same speed", near(0.75, 0.75) and both()[0] < both()[1], (mph(), both()))
+    g.drive(0, 0)
+    s3 = swap(1, 0)
+    push(1, 0, 4)
+    ok("right hall wire off: both stop", both() == ("braked", "braked") and "turning" in g.status()["msg"],
+       g.status()["msg"])
+    ok("... and the monitor says why", any("no pulses from the right" in x for x in s3.said))
     print("FAILED" if bad else "all passed")
     s3.p.kill()
     sys.stdout.flush()

@@ -159,19 +159,19 @@ whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
   Pi stops it 0.6 s after the remote's last command.
 - The Pi says nothing at rest, so commands typed in the USB monitor work
   meanwhile. `STATUS` shows when the Pi last sent a command.
-- **100 means `PI_FULL_PCT`, 20% power** (about 1.2 mph with the wheels off the
-  ground). That is plain power: slower uphill, faster down. Once **both** hall wires are
-  connected, set `PI_HOLDS_SPEED` to true in `src/main.cpp`: 100 is then
-  `PI_FULL_MPH`, held.
+- **100 means `PI_FULL_MPH`, 1.5 mph, held** from the hall pulses (`PI_HOLDS_SPEED`), up
+  to `MAX_PCT` power. The slowest speed it can hold is 0.3 mph: a wheel asked for less goes
+  at 0.3, or stops below 0.15. It needs **both** hall wires: if a powered wheel gives no
+  pulses for 2 s, both stop until the stick is let go. To drive on plain power instead
+  (100 = `PI_FULL_PCT`, 20%), set `PI_HOLDS_SPEED` to false.
 - Back is half speed; the stick hard over turns the cart on the spot (left and
   right wheels opposite ways).
 - **Hand driving only.** The cart doesn't know its heading and its GPS is metres
   off, so it can't drive itself, and **the map's keep-out areas don't stop it**: whoever
   holds the stick has to.
 
-**The stick runs both wheels, so finish the right wheel first** (its brake transistor:
-BRAKE about 4.4 V at rest), check `R 10` and `F 10` from the monitor, then try the stick
-with the wheels off the ground.
+**The stick runs both wheels, so check both first** from the monitor (`V 1`; BRAKE about
+4.4 V at rest on each), then try the stick with the wheels off the ground.
 
 Test the whole link on a PC, the real firmware against the Pi's real code (needs
 ziglang): `python motor/sim/test_link.py`.

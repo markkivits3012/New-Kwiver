@@ -4,13 +4,14 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## New home page, Dec 31 2026 (tested on the PC only)
+## New home page, Dec 31 2026 (on the Pi and working)
 
 - From Mark's marked-up screenshot. The cart bar over the map is gone: **STOP takes the
   Score button's place while the cart moves** and for 3 s after, and stays if contact is
   lost on the move. If the cart stops by itself, a message says why.
 - Score button shows to par, holes played, gross and net. GPS / cart / remote dots with
   icons and batteries; map credits on Menu and Settings; Flyover and 3D the same size.
+- On the cart: looks right, and the new on-screen STOP stops the wheels (Dec 31).
 - Added to the mockup: **From tee** when there's no position; the stroke index under the hole number.
 - **Next tee, Green side and Come to me are off the screen** (they only ever worked with the
   mock trolley; the server still takes them). Hold the map, or Next tee on the remote.

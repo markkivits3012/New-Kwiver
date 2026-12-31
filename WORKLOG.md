@@ -4,7 +4,7 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Pi to motor controller link, Dec 29 2026 (built; both wheels ready on the bench, link not wired yet)
+## Pi to motor controller link, Dec 31 2026 (works: the remote drives the cart)
 
 - **Three wires, no USB:** Pi pin 7 -> S3 GPIO18, pin 29 <- S3 GPIO17, pin 9 = GND
   (UART3, `/dev/golfmap-motor`). [WIRING.md](WIRING.md), messages in
@@ -15,8 +15,9 @@ what's next). Details belong in the docs it links to; keep this short.
   refused, and the keep-out map does **not** stop it.
 - **Full stick = 1.5 mph, held** (`PI_HOLDS_SPEED`, on since Dec 30); half that in reverse,
   0.6 mph each way turning on the spot. A light push gives 0.3 mph, the slowest it can hold.
-  Tested on the PC with simulated wheels; on the S3 since Dec 31, where
-  `V 1` ran both wheels; the stick itself is untested.
+- **Dec 31: wired, on the Pi and the S3, and driven with the remote's stick.** At first
+  the Pi heard the S3 but couldn't send: pin 7 read 0 V even with its pull-up on
+  (`pinctrl get 4`; at rest it should be `hi`). It was a loose connection.
 - Tested on the PC: the real firmware against the Pi's real code
   (`motor/sim/test_link.py`), the screen; the serial code on the Pi with a fake port.
 - **Bench, Dec 29 (wheels off the ground, from the S3's monitor):**
@@ -26,10 +27,10 @@ what's next). Details belong in the docs it links to; keep this short.
   - **Speed control on both wheels:** pulses per 3 s run, left / right: `V 0.5`
     15 / 15, `V 1` 36 / 35, `V 1.5` 55 / 55 (about 20 / 39 / 59 at full speed
     for 3 s; the ramp takes some). Both within one pulse of each other.
-- **Next, in this order:** update the Pi, then
-  `sudo bash tashua-golf-map/pi/gpio-serial.sh && sudo reboot`; wire the three
-  wires with everything off; wheels **off the ground**: stick each way, let go, STOP,
-  then pull the Pi's wire and the remote's power while driving: it must stop each time.
+- **Stops checked on the real cart, Dec 31:** STOP, the Pi's wire pulled and the remote
+  switched off, each while driving: it stopped every time. The three wires are secured.
+- **Next:** first drive on the ground (open, flat, someone beside it), and tune the
+  speed hold with the cart's weight on the wheels.
 
 ## Hold the map to send the cart, Dec 29 2026
 

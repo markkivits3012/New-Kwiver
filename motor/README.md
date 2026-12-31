@@ -215,6 +215,6 @@ slow to a stop. **Other wheels:** change `WHEEL_IN`, the distance around in inch
 ## Not done yet
 
 - Distance travelled from the hall pulses (odometry).
-- The link to the Pi on the real boards (only tested on the PC so far).
+- Speed control tuned with the cart's weight on the wheels.
 - Power from the battery on the cart (needs a buck converter rated for 60 V in;
   the plan is in [`../WIRING.md`](../WIRING.md), "Power").

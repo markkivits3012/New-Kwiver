@@ -16,6 +16,7 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
 #endif
 using std::min;
 using std::max;

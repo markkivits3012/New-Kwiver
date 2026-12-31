@@ -25,7 +25,8 @@ inline int frame(char *out, size_t size, const char *text) {
 }
 
 enum Kind { NOTHING, STOP, DRIVE };
-struct Command { Kind kind; int left, right; };  // percent of full speed, + forward
+static const int MAX_CMPH = 400;  // nothing faster is obeyed; server/store.py SPEED_RANGE
+struct Command { Kind kind; int left, right; };  // 1/100 mph, + forward
 
 // Feed it every byte; a whole, intact command comes out, anything else is dropped.
 struct Reader {
@@ -54,8 +55,8 @@ struct Reader {
     if (crc(buf, n - 5) != sum) return none;
     Command c = {DRIVE, 0, 0};
     if (!strcmp(buf, "S")) c.kind = STOP;
-    else if (sscanf(buf, "D %d %d%c", &c.left, &c.right, &junk) != 2 || c.left < -100 || c.left > 100 ||
-             c.right < -100 || c.right > 100) return none;
+    else if (sscanf(buf, "V %d %d%c", &c.left, &c.right, &junk) != 2 || c.left < -MAX_CMPH ||
+             c.left > MAX_CMPH || c.right < -MAX_CMPH || c.right > MAX_CMPH) return none;
     return c;
   }
 };

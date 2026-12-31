@@ -4,6 +4,20 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Cart speed setting, Dec 31 2026 (built, tested on the PC only)
+
+- **Settings → Cart speed:** top speed with the joystick (0.5 to 4 mph) and driving itself
+  (0.5 to 3), in steps of 0.5; both start at 1.5. Saved in `player.json` (`"speeds"`), used at once.
+- Self-drive's is only used by the mock trolley until the real cart can drive itself.
+- The Pi now sends mph (`V`), not percent (`D`): **flash the S3 and update the Pi
+  together**, a mismatched pair doesn't move. The S3 itself refuses more than 4 mph;
+  power cap 90% when holding a speed (was 30%), 30% for typed `F`/`B`/`L`/`R`.
+- Turning on the spot stays at 0.6 mph a wheel at any setting.
+- The cart drove well on the ground at 1.5 mph (Dec 31). **Next:** flash, update, then
+  `V 2`, `V 3`, `V 4` wheels off the ground; on the ground go up 0.5 at a time and try
+  let-go and STOP at each: STOP brakes hard, which could skid the cart or trip the battery's
+  protection at speed. A lost remote at 4 mph: about 2 s and 3 m to stop.
+
 ## Pi to motor controller link, Dec 31 2026 (works: the remote drives the cart)
 
 - **Three wires, no USB:** Pi pin 7 -> S3 GPIO18, pin 29 <- S3 GPIO17, pin 9 = GND
@@ -13,7 +27,7 @@ what's next). Details belong in the docs it links to; keep this short.
   Checksummed lines; the S3 stops 0.6 s after the Pi's last command, the Pi 0.6 s
   after the remote's. STOP brakes at once. Hand driving only: every go-to is
   refused, and the keep-out map does **not** stop it.
-- **Full stick = 1.5 mph, held** (`PI_HOLDS_SPEED`, on since Dec 30); half that in reverse,
+- **Full stick = 1.5 mph, held** (now a setting, see above); half that in reverse,
   0.6 mph each way turning on the spot. A light push gives 0.3 mph, the slowest it can hold.
 - **Dec 31: wired, on the Pi and the S3, and driven with the remote's stick.** At first
   the Pi heard the S3 but couldn't send: pin 7 read 0 V even with its pull-up on
@@ -29,8 +43,6 @@ what's next). Details belong in the docs it links to; keep this short.
     for 3 s; the ramp takes some). Both within one pulse of each other.
 - **Stops checked on the real cart, Dec 31:** STOP, the Pi's wire pulled and the remote
   switched off, each while driving: it stopped every time. The three wires are secured.
-- **Next:** first drive on the ground (open, flat, someone beside it), and tune the
-  speed hold with the cart's weight on the wheels.
 
 ## Hold the map to send the cart, Dec 29 2026
 

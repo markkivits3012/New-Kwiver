@@ -24,8 +24,9 @@ COPIES = 5                  # of a stop or a let-go: the line may garble one
 DRIVE_TIMEOUT_S = 0.6       # the remote sends every 0.2 s while the stick is pushed
 HEARD_S = 1.0               # it reports every 0.2 s: silent this long = no contact
 FIX_STALE_S = 10.0
-REVERSE = 0.5               # of full speed
-TURN = 0.4                  # stick hard over: each wheel this much faster / slower
+REVERSE = 0.5               # of the top speed
+TURN = 0.4                  # stick hard over: each wheel this much of it faster / slower
+TURN_MPH = 0.6              # but never more: a high top speed mustn't make it spin
 FAULTS = {1: "a wheel isn't turning"}
 
 
@@ -42,20 +43,21 @@ def unframe(line):
     return m[1].decode("ascii")
 
 
-def wheels(v, w):
-    """Stick (v forward, w right, -1 to 1) -> left, right in percent of full speed."""
+def wheels(v, w, top):
+    """Stick (v forward, w right, -1 to 1), top speed in mph -> left, right in 1/100 mph."""
     if v < 0:
         v *= REVERSE
-    left, right = v + w * TURN, v - w * TURN
-    k = 100 / max(1, abs(left), abs(right))   # too fast for one wheel: slow both, same curve
+    turn = w * min(TURN * top, TURN_MPH)
+    left, right = v * top + turn, v * top - turn
+    k = 100 / max(1, abs(left) / top, abs(right) / top)   # too fast for one wheel: slow both, same curve
     return round(left * k), round(right * k)
 
 
 class MotorTrolley:
     hand_only = True         # TrolleyGate refuses every go-to
 
-    def __init__(self, fix, port=PORT):
-        self.fix, self.port = fix, port
+    def __init__(self, fix, port=PORT, speeds=lambda: {"hand": 1.5}):
+        self.fix, self.port, self.speeds = fix, port, speeds
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.fd = None
@@ -91,14 +93,15 @@ class MotorTrolley:
             self._end("S", "stopped", why)
 
     def drive(self, v, w):
+        top = self.speeds()["hand"]      # Settings; read every time, so a change works at once
         with self.lock:
             if not (v or w):
                 if self.state == "manual":
-                    self._end("D 0 0", "idle", "Ready")
+                    self._end("V 0 0", "idle", "Ready")
             elif self._contact():
                 self.ending = []
                 self.state, self.msg = "manual", "Driven from the remote"
-                self.want, self.last_drive = wheels(v, w), time.time()
+                self.want, self.last_drive = wheels(v, w, top), time.time()
         self.wake.set()
 
     # ---- the link --------------------------------------------------------------------
@@ -106,7 +109,7 @@ class MotorTrolley:
         return time.time() - self.heard < HEARD_S
 
     def _end(self, text, state, msg):
-        """Stop moving (lock held): S brakes at once, D 0 0 slows down first."""
+        """Stop moving (lock held): S brakes at once, V 0 0 slows down first."""
         self.want, self.ending = (0, 0), [text] * COPIES
         self.state, self.msg = state, msg
         self.wake.set()
@@ -118,9 +121,9 @@ class MotorTrolley:
             if not self._contact():
                 self._end("S", "stopped", "Stopped: lost contact with the motors")
             elif time.time() - self.last_drive > DRIVE_TIMEOUT_S:
-                self._end("D 0 0", "stopped", "Stopped: lost contact with the remote")
+                self._end("V 0 0", "stopped", "Stopped: lost contact with the remote")
             else:
-                return "D %d %d" % self.want
+                return "V %d %d" % self.want
         return self.ending.pop() if self.ending else None
 
     def _write(self):

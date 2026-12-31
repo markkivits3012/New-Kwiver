@@ -109,6 +109,8 @@ sun). It's remembered. The 3D view and 3D flyovers still use the photo.
   removes it). **+ Custom** adds a club of your own (up to 10, such as "52°" or
   "Chipper"): type its name on the on-screen keyboard, then its yards. Saved in
   `/var/lib/golf-map/bag.json`.
+  **Cart speed** (when a cart is connected) sets the top speed with the joystick (0.5 to
+  4 mph) and for driving itself (0.5 to 3 mph; saved for when the real cart can).
 - **3D button:** a live 3D view from behind and above the cart (or the tee),
   looking down the hole, with yards to the pin and each aim target. It follows
   the GPS. Tap the view or press **2D** to go back.

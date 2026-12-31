@@ -35,7 +35,7 @@
   let teeSets = A.mapTeeSets(); // [{name, frac, yards[], color?, rating?, slope?, est?}]
   let tee = 0;                 // index into teeSets
   let round = null;            // {course, tee, hcp, scores: [n or null per hole]}
-  let open = null;             // "menu" | "score" | "history" | "settings" | "bag" | "wifi" | "updates" | null
+  let open = null;             // "menu" | "score" | "history" | "settings" | "bag" | "speed" | "wifi" | "updates" | null
   let sel = 0;                 // hole picked on the score screen
   let history = null;          // /api/rounds: finished rounds, newest first
   let histSel = 0, histPage = 0;
@@ -133,6 +133,19 @@
     const use = m => { player.map = m; A.setMapStyle(mapStyle()); draw(); };
     use(s);
     api("/api/player", { map: s }).then(p => { player = p; }, () => { use(was); toast("Couldn't save the map choice."); });
+  }
+  // the cart's top speeds, mph (server/store.py checks the same limits)
+  const SPEEDS = { hand: ["Joystick", 0.5, 4], self: ["Self-driving", 0.5, 3] };
+  const speed = k => (player.speeds || {})[k] ?? 1.5;
+  let speedSave = Promise.resolve(), speedTap = 0;
+  function stepSpeed(k, by) {
+    const [, lo, hi] = SPEEDS[k], v = Math.min(hi, Math.max(lo, speed(k) + by)), tap = ++speedTap;
+    player.speeds = { ...player.speeds, [k]: v };
+    draw();
+    // one after the other, so the last tap is the one that's kept; then show what was saved
+    speedSave = speedSave.then(() => api("/api/player", { speeds: { [k]: v } }))
+      .catch(() => { toast("Couldn't save the speed."); return api("/api/player"); })
+      .then(p => { if (tap === speedTap) { player.speeds = p.speeds; if (open === "speed") draw(); } }, () => {});
   }
   const teeTotal = t => (t.yards ? t.yards.reduce((s, y) => s + y, 0) : null);
 
@@ -244,7 +257,7 @@
   document.addEventListener("pointerdown", armIdle, true);  // any touch counts as activity
   function draw() {
     if (!open) return;
-    $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag",
+    $("sheettitle").textContent = { menu: "Menu", score: "Score", history: "Past rounds", settings: "Settings", bag: "My Bag", speed: "Top speed",
       wifi: "Wi-Fi", updates: "Course updates" }[open];
     const stop = A.trolley() ? `<button class="tbtn stop" data-act="stop">STOP</button>` : "";
     const back = (to, label) => `<button class="chipbtn" data-act="${to}">‹ <b>${label}</b></button>`;
@@ -255,6 +268,7 @@
       settings: () => ["", settingsHtml()],
       bag: () => [`<span class="chipinfo">Tap a club to set its carry</span>` + back("btnsettings", "Settings"), bagHtml()],
       wifi: () => [wifiTools(), wifiHtml()],
+      speed: () => [back("btnsettings", "Settings"), speedHtml()],
       updates: () => [back("btnsettings", "Settings"), updatesHtml()],
     }[open]();
     $("sheettools").innerHTML = tools + stop;
@@ -495,7 +509,8 @@
         <div class="card"><div class="cardhead">Map</div>
           <div class="mrow">${[["photo", "Satellite"], ["drawn", "Drawn"]].map(([s, name]) =>
             `<button class="tbtn${mapStyle() === s ? " on" : ""}" data-act="mapstyle" data-arg="${s}"${s === "photo" && !A.hasPhoto ? " disabled" : ""}>${name}</button>`).join("")}</div>
-        </div></div>
+        </div>
+        ${T ? `<div class="mrow"><button class="tbtn" data-act="btnspeed">Cart speed: ${speed("hand").toFixed(1)} mph</button></div>` : ""}</div>
       <div class="col"><div class="card"><div class="cardhead"><i class="sdot ${rdot}"></i>Remote control</div>
         ${remoteCard}</div>
         ${trolley}
@@ -504,6 +519,22 @@
           <button class="tbtn" data-act="btnupdates">Updates</button>
           <button class="tbtn" data-act="touch">Touch</button></div>
       </div></div>`;
+  }
+
+  function speedHtml() {
+    const T = A.trolley(), hand = T && T.hand;
+    const card = (k, note) => {
+      const [name, lo, hi] = SPEEDS[k], v = speed(k);
+      return `<div class="col"><div class="card"><div class="cardhead">${name}</div>
+        <div class="speed"><button class="step" data-act="slower" data-arg="${k}"${v <= lo ? " disabled" : ""}>−</button>
+          <div><b>${v.toFixed(1)}</b><span>mph</span></div>
+          <button class="step" data-act="faster" data-arg="${k}"${v >= hi ? " disabled" : ""}>+</button></div>
+        <p class="note">${note}</p></div></div>`;
+    };
+    return `<div class="cols">
+      ${card("hand", `With the stick pushed all the way. Half of this in reverse. From ${SPEEDS.hand[1]} to ${SPEEDS.hand[2]} mph.`)}
+      ${card("self", `${hand ? "Saved for later: the cart can't drive itself yet." : "When the cart drives itself to a spot."} From ${SPEEDS.self[1]} to ${SPEEDS.self[2]} mph.`)}
+      </div>`;
   }
 
   // ---- course updates: the cart's id, pairing with the Kwiver site, downloads ---------------
@@ -830,6 +861,9 @@
       case "btnscore": return show(open === "score" ? null : "score");
       case "btnsettings": return show(open === "settings" ? null : "settings");
       case "mapstyle": return chooseMap(arg);
+      case "slower": return stepSpeed(arg, -0.5);
+      case "faster": return stepSpeed(arg, 0.5);
+      case "btnspeed": return show("speed");
       case "btnbag": return show("bag");
       case "btnupdates": upd = null; pollUpdates(); pollWifi(); return show("updates");
       case "btnwifi": wifiPage = 0; pollWifi(); show("wifi"); return wifiSend({ cmd: "scan" });

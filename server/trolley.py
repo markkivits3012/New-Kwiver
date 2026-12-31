@@ -286,17 +286,16 @@ class TrolleyGate:
 
 
 class MockTrolley:
-    """Pretend trolley: drives planned paths at walking pace, drains a battery,
-    and stops itself if the screen's heartbeat stops while it's moving."""
-    SPEED_MS = 1.4
+    """Pretend trolley: drives planned paths at the speed in Settings, drains a
+    battery, and stops itself if the screen's heartbeat stops while it's moving."""
+    MS_PER_MPH = 0.44704
     HEARTBEAT_TIMEOUT_S = 3.0
     DRIVE_TIMEOUT_S = 0.6        # remote sends every 0.2 s while an arrow is held
-    DRIVE_SPEED = 0.7            # of SPEED_MS: slower when steered by hand
     TURN_DPS = 45.0
 
-    def __init__(self, keepout, start, speedup=1.0):
+    def __init__(self, keepout, start, speedup=1.0, speeds=lambda: {"hand": 1.5, "self": 1.5}):
         self.k = keepout
-        self.speedup = speedup
+        self.speedup, self.speeds = speedup, speeds
         self.lock = threading.Lock()
         self.pos = start
         self.heading = 0.0
@@ -307,13 +306,16 @@ class MockTrolley:
         self.vw, self.last_drive = (0.0, 0.0), 0.0
         threading.Thread(target=self._run, daemon=True).start()
 
+    def _ms(self, which):
+        return self.speeds()[which] * self.MS_PER_MPH * self.speedup
+
     def status(self):
         with self.lock:
             left = self.k.length_m([self.pos] + self.path) if self.path else 0.0
             return {"lat": self.pos[0], "lon": self.pos[1], "heading": round(self.heading, 1),
                     "state": self.state, "msg": self.msg, "label": self.label,
                     "goal": self.goal, "path": [self.pos] + self.path if self.path else [],
-                    "eta_s": round(left / (self.SPEED_MS * self.speedup)) if self.path else None,
+                    "eta_s": round(left / self._ms("self")) if self.path else None,
                     "battery": round(self.battery), "mock": True, "t": time.time()}
 
     def goto(self, lat, lon, label, route=None):
@@ -366,7 +368,7 @@ class MockTrolley:
                 if time.time() - self.last_hb > self.HEARTBEAT_TIMEOUT_S:
                     self._halt("Stopped: lost contact with the screen")  # never auto-resumes
                     continue
-                step = self.SPEED_MS * self.speedup * dt
+                step = self._ms("self") * dt
                 while step > 0 and self.path:
                     a, b = self.k.xy(self.pos), self.k.xy(self.path[0])
                     d = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -389,7 +391,7 @@ class MockTrolley:
             return self._halt("Stopped: lost contact with the remote")
         v, w = self.vw
         self.heading = (self.heading + w * self.TURN_DPS * dt * self.speedup) % 360
-        step = v * self.SPEED_MS * self.DRIVE_SPEED * self.speedup * dt * (0.5 if v < 0 else 1)
+        step = v * self._ms("hand") * dt * (0.5 if v < 0 else 1)
         if not step:
             return
         a, h = self.k.xy(self.pos), math.radians(self.heading)

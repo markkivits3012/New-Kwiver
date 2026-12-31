@@ -18,7 +18,8 @@ ground.
   the ESP32 and the PC's USB. **Check the
   power polarity twice**: reversed, it destroys a board.
 - A way to cut battery power by hand (switch or connector) within reach.
-- Speed is capped at 30% in the firmware (`MAX_PCT`) while testing.
+- The firmware caps the speed at 4 mph (`MAX_CMPH` in `src/pilink.h`), power typed in the
+  monitor (`F`, `B`, `L`, `R`) at 30% (`BENCH_PCT`).
 - The battery is 40 V (up to about 42 V charged). LM2596 buck modules are rated
   40 V in: don't run one from it. On the bench the NodeMCU runs from USB.
 
@@ -151,7 +152,7 @@ whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
 
 | Message | |
 |---|---|
-| `D <left> <right>` | Pi: each wheel, -100 to 100 percent of full speed, + forward; every 0.1 s while driving. `D 0 0` = let go: slow down, then brake |
+| `V <left> <right>` | Pi: each wheel's speed in 1/100 mph, -400 to 400, + forward; every 0.1 s while driving. `V 0 0` = let go: slow down, then brake |
 | `S` | Pi: stop and brake now |
 | `M <moving> <left %> <right %> <left mph> <right mph> <ms since start> <fault>` | S3, every 0.2 s: the real power, measured speeds; fault 1 = a powered wheel gave no pulses, and it won't move until let go |
 
@@ -159,13 +160,16 @@ whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
   Pi stops it 0.6 s after the remote's last command.
 - The Pi says nothing at rest, so commands typed in the USB monitor work
   meanwhile. `STATUS` shows when the Pi last sent a command.
-- **100 means `PI_FULL_MPH`, 1.5 mph, held** from the hall pulses (`PI_HOLDS_SPEED`), up
-  to `MAX_PCT` power. The slowest speed it can hold is 0.3 mph: a wheel asked for less goes
+- **The top speed is set on the cart's screen** (Settings → Cart speed, 0.5 to 4 mph, 1.5
+  to start with); the Pi scales the stick to it. Raising the limit itself means `MAX_CMPH`
+  here and `SPEED_RANGE` in `../server/store.py`.
+- The speed is held from the hall pulses, with up to `MAX_PCT` power. The slowest speed it can hold is 0.3 mph: a wheel asked for less goes
   at 0.3, or stops below 0.15. It needs **both** hall wires: if a powered wheel gives no
-  pulses for 2 s, both stop until the stick is let go. To drive on plain power instead
-  (100 = `PI_FULL_PCT`, 20%), set `PI_HOLDS_SPEED` to false.
+  pulses for 2 s, both stop until the stick is let go.
+- **Flash the S3 and update the Pi together.** Until Dec 31 2026 the Pi sent percents
+  (`D`); each side ignores the other's old message, so a mismatched pair doesn't move.
 - Back is half speed; the stick hard over turns the cart on the spot (left and
-  right wheels opposite ways).
+  right wheels opposite ways), never faster than 0.6 mph a wheel.
 - **Hand driving only.** The cart doesn't know its heading and its GPS is metres
   off, so it can't drive itself, and **the map's keep-out areas don't stop it**: whoever
   holds the stick has to.
@@ -204,9 +208,9 @@ more than one board plugged in. Then type, one per line:
 
 Start each wheel alone at 10% (`L 10`, then `R 10`). If one turns backward
 for "forward", flip its `rev` in `src/main.cpp`. Speed ramps up and down
-(0 to 30% in about 0.6 s), and a wheel only reverses after it has stopped.
+(1% every 20 ms: from 4 mph to a stop takes about 1.4 s), and a wheel only reverses after it has stopped.
 
-`V` goes from 0.3 to 1.5 mph while testing (`MAX_MPH`), and never past `MAX_PCT`
+`V` goes from 0.3 to 4 mph (`MAX_MPH`), and never past `MAX_PCT`
 power. It starts from the measured pulses per percent and trims from there. If a
 powered wheel gives no pulses for 2 s (blocked, or a loose hall wire), both wheels
 slow to a stop. **Other wheels:** change `WHEEL_IN`, the distance around in inches

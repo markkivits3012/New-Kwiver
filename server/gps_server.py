@@ -45,7 +45,8 @@ Course, player and scorecard API (saved under --log-dir; see store.py):
     GET  /api/courses            installed courses, which one is showing, hidden ones
     POST /api/courses/hidden     {"courses": [id, ...]}: take those off the course list
     POST /api/course             {"id"}: show that course (saves it, restarts the server)
-    GET  /api/player             {"hcp", "tees": {course: tee}, "map": "photo" or "drawn"}
+    GET  /api/player             {"hcp", "tees": {course: tee}, "map": "photo" or "drawn",
+                                 "speeds": {"hand": mph, "self": mph}} (the cart's top speeds)
     POST /api/player             change any of them
     GET  /api/round              the round in progress, or {}
     POST /api/round              {"course", "name", "tee", "hcp", "scores": [...], "par": [...]}
@@ -546,7 +547,7 @@ def main():
     ap.add_argument("--sim-rate", type=float, default=1.0, help="seconds per sim step (smaller = faster)")
     ap.add_argument("--sim-course", help="sim: drive another course's route (to test course detection)")
     ap.add_argument("--mock-trolley", action="store_true", help="add a pretend self-driving trolley")
-    ap.add_argument("--trolley-speedup", type=float, default=1.0, help="mock trolley speed x walking pace")
+    ap.add_argument("--trolley-speedup", type=float, default=1.0, help="mock trolley speed x the one in Settings")
     ap.add_argument("--library-only", action="store_true",
                     help="refuse Next tee / Green side unless an approved route covers it")
     ap.add_argument("--mock-remote", action="store_true",
@@ -600,7 +601,7 @@ def main():
         from trolley import MockTrolley, TrolleyGate
         first = course["holes"][0]
         start = k.nearest_free(first.get("tee") or first["line"][0], 30)
-        _trolley["gate"] = TrolleyGate(MockTrolley(k, start, args.trolley_speedup), k, course,
+        _trolley["gate"] = TrolleyGate(MockTrolley(k, start, args.trolley_speedup, _state["store"].speeds), k, course,
                                        os.path.abspath(args.log_dir), _get_fix,
                                        library=lib, library_only=args.library_only,
                                        remote_linked=lambda: _remote["link"].status()["state"] == "linked")
@@ -608,7 +609,7 @@ def main():
     elif args.motor and remote.find_bridge(args.motor):  # the UART is on: pi/gpio-serial.sh
         from motorlink import MotorTrolley
         from trolley import TrolleyGate
-        _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor), None, None,
+        _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor, _state["store"].speeds), None, None,
                                        os.path.abspath(args.log_dir), _get_fix)
 
     start_remote(args)

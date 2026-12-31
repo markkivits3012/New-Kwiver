@@ -2,7 +2,7 @@
 """Test the Pi's link to the motor controller on a PC: the real src/main.cpp, built
 with a stand-in Arduino.h, against the real server/motorlink.py and TrolleyGate.
 
-    python motor/sim/test_link.py        # takes about 45 s
+    python motor/sim/test_link.py        # takes about a minute
 
 Needs zig:  python -m pip install ziglang
 """
@@ -39,13 +39,14 @@ void turnWheels() {
     float goal = braked ? 0 : pwm[i] / 10.23f * PPS_PER_PCT * load[i];
     speed[i] += (goal - speed[i]) * min(1.0f, dt / (braked ? 0.03f : 0.15f));
     part[i] += speed[i] * dt;
-    if (part[i] >= 1) part[i] -= 1, pulses[i] = pulses[i] + 1, pulseUs[i] = now;
+    if (part[i] >= 1) part[i] -= 1, pulses[i] = pulses[i] + 1, pulseUs[i] = now - part[i] / speed[i] * 1e6f;
   }
 }
 
 int main(int argc, char **argv) {
   for (int i = 0; i < 2 && i + 1 < argc; i++) load[i] = atof(argv[i + 1]);
 #ifdef _WIN32
+  timeBeginPeriod(1);  // or a 1 ms sleep takes 16
   _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
 #endif
   Serial.out = stderr, Serial1.out = stdout;
@@ -114,7 +115,8 @@ def main():
         f.write(MAIN)
     try:
         r = subprocess.run([sys.executable, "-m", "ziglang", "c++", "-std=c++17", "-O1", "-w", "-DESP32", cpp,
-                            "-o", exe, "-I", os.path.join(HERE, "arduino")])
+                            "-o", exe, "-I", os.path.join(HERE, "arduino")]
+                           + (["-lwinmm"] if os.name == "nt" else []))
     finally:
         os.remove(cpp)
     if r.returncode:
@@ -124,15 +126,15 @@ def main():
     ends = {"s3": s3}
 
     # ---- the firmware alone: what it must refuse
-    good = motorlink.frame("D 50 50")
-    for name, line in {"no checksum": b"$D 50 50\n", "wrong checksum": good.replace(b"50 50", b"50 90"),
-                       "too fast": motorlink.frame("D 500 0"), "junk after": motorlink.frame("D 50 50 1"),
+    good = motorlink.frame("V 75 75")
+    for name, line in {"no checksum": b"$V 75 75\n", "wrong checksum": good.replace(b"75 75", b"75 95"),
+                       "too fast": motorlink.frame("V 401 0"), "old percent message": motorlink.frame("D 50 50"), "junk after": motorlink.frame("V 75 75 1"),
                        "cut short": good[:-4] + b"\n", "too long": b"$" + b"D" * 90 + b"\n",
                        "bench command": b"F 20\n"}.items():
         s3.raw(line)
         time.sleep(0.12)
         ok(f"refuses: {name}", s3.wheel(0) == s3.wheel(1) == "braked")
-    s3.raw(b"\x00\xff$$D 1" + good)
+    s3.raw(b"\x00\xff$$V 1" + good)
     time.sleep(0.45)
     ok("takes a good line after noise", s3.wheel(0) == s3.wheel(1) == 12, s3.pins)
     t = until(lambda: s3.wheel(0) == s3.wheel(1) == "braked", 3)
@@ -155,7 +157,8 @@ def main():
             yield x and x.rstrip(b"\n")
     motorlink.read_lines = read_lines
 
-    m = motorlink.MotorTrolley(lambda: None)
+    top = {"hand": 1.5}
+    m = motorlink.MotorTrolley(lambda: None, speeds=lambda: top)
     g = TrolleyGate(m, None, None, tmp, lambda: None)
     st = lambda: g.status()["state"]  # noqa: E731
     ok("hears the controller", until(lambda: st() == "idle", 3) is not None, g.status()["msg"])
@@ -190,6 +193,27 @@ def main():
     g.drive(0, 0), time.sleep(0.8)
     push(1, -0.5, 3)
     ok("forward and left: right wheel faster", near(1.0, 1.5) and min(both()) > 0, (mph(), both()))
+
+    g.drive(0, 0), time.sleep(0.8)
+
+    top["hand"] = 0.5
+    push(1, 0, 3)
+    ok("Settings at 0.5: full stick is 0.5 mph", near(0.5, 0.5), (mph(), both()))
+    top["hand"] = 4.0
+    push(1, 0, 5)
+    ok("raised to 4 while driving: 4 mph", near(4, 4, 0.25), (mph(), both()))
+    g.drive(0, 0)
+    t = until(lambda: both() == ("braked", "braked"), 4)
+    ok("let go at 4 mph: slows, then brakes", t and t < 2, f"{t} s")
+    time.sleep(0.5), push(0, 1, 3)
+    ok("at 4, turning on the spot is no faster", near(0.6, 0.6), (mph(), both()))
+    g.drive(0, 0), time.sleep(0.8)
+    push(1, 0, 4)
+    g.command({"cmd": "stop"}, by="remote")
+    t = until(lambda: both() == ("braked", "braked"), 1)
+    ok("STOP at 4 mph brakes at once", t is not None and t < 0.15, f"{t} s")
+    g.drive(0, 0), time.sleep(0.8)
+    top["hand"] = 1.5
 
     push(1, 0, 0.6)
     g.command({"cmd": "stop"}, by="remote")

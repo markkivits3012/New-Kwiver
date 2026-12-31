@@ -2,7 +2,8 @@
 (--log-dir: /var/lib/golf-map on the Pi, the only place the service may write).
 
     course.txt     the course picked on the screen (pi/set-course.sh deletes it)
-    player.json    handicap index, the tee picked for each course, and the map style
+    player.json    handicap index, the tee picked for each course, the map style and the
+                   cart's top speeds
     round.json     the round in progress
     rounds.jsonl   finished rounds, one per line
     bag.json       the clubs the golfer carries and how far each goes
@@ -23,6 +24,10 @@ HCP_RANGE = (-10.0, 54.0)  # WHS handicap index limits (plus 10 to 54)
 MAX_ROUNDS = 500           # history sent to the screen, newest first
 MAX_CLUBS = 30            # 19 standard clubs on the screen plus up to 10 of the golfer's own
 MAX_HIDDEN = 200
+# The cart's top speeds in mph: driven with the joystick, driving itself. The joystick's
+# 4 is also the motor controller's own limit (motor/src/pilink.h).
+SPEED_RANGE = {"hand": (0.5, 4.0), "self": (0.5, 3.0)}
+SPEED_DEFAULT = 1.5
 
 
 class Store:
@@ -73,8 +78,8 @@ class Store:
         return p if isinstance(p, dict) else {"hcp": None, "tees": {}}
 
     def save_player(self, body):
-        """Merge {"hcp": 12.4 or null, "tees": {course: tee name}, "map": "photo" or "drawn"}
-        into player.json."""
+        """Merge {"hcp": 12.4 or null, "tees": {course: tee name}, "map": "photo" or "drawn",
+        "speeds": {"hand": mph, "self": mph}} into player.json."""
         with self._lock:
             p = self.player()
             if "hcp" in body:
@@ -91,8 +96,23 @@ class Store:
                 if body["map"] not in ("photo", "drawn"):
                     return False, "Bad map choice."
                 p["map"] = body["map"]
+            if "speeds" in body:
+                s = body["speeds"]
+                if not (isinstance(s, dict) and all(_speed(k, v) for k, v in s.items())):
+                    return False, "Bad speed."
+                p["speeds"] = {**self._speeds(p), **{k: round(float(v), 1) for k, v in s.items()}}
             self._write("player.json", p)
             return True, p
+
+    def speeds(self):
+        """{"hand": mph, "self": mph}, whatever state the file is in."""
+        return self._speeds(self.player())
+
+    @staticmethod
+    def _speeds(p):
+        s = p.get("speeds")
+        s = s if isinstance(s, dict) else {}
+        return {k: s[k] if _speed(k, s.get(k)) else SPEED_DEFAULT for k in SPEED_RANGE}
 
     # ---- the round in progress ----------------------------------------------------
     def round(self):
@@ -220,6 +240,11 @@ class Store:
             h = {"courses": sorted(set(c))}
             self._write("hidden.json", h)
             return True, h
+
+
+def _speed(which, v):
+    lo, hi = SPEED_RANGE.get(which, (1, 0))
+    return _number(v) and lo <= v <= hi
 
 
 def _number(v):

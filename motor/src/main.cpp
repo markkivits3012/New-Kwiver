@@ -7,7 +7,7 @@
 // - a drive command lasts RUN_MS at most (PI_RUN_MS from the Pi), then the wheels slow down, stop and brake: a lost link,
 //   a crash on the Pi or a forgotten test can't leave them turning
 // - speed ramps (no jerks), direction only changes once a wheel has stopped,
-//   and speed is capped at MAX_PCT while testing
+//   and speed is capped at MAX_MPH, plain power (F, B, L, R) at BENCH_PCT
 //
 // Serial commands (115200, one per line):
 //   F 20     both wheels forward at 20%      B 20    both backward
@@ -20,7 +20,8 @@
 
 #include "pilink.h"
 
-static const int MAX_PCT = 30;           // raise once the cart is trusted
+static const int BENCH_PCT = 30;         // F, B, L, R: power typed in the monitor
+static const int MAX_PCT = 90;           // holding a speed: room for MAX_MPH on a slope
 #ifndef RUN_SECS
 #define RUN_SECS 3   // for a bench test, build with -DRUN_SECS=30; never on the cart
 #endif
@@ -202,30 +203,29 @@ void ramp(Motor &m) {
   apply(m);
 }
 
-void drive(int left, int right, uint32_t ms = RUN_MS) {
-  left = constrain(left, -MAX_PCT, MAX_PCT);
-  right = constrain(right, -MAX_PCT, MAX_PCT);
+void drive(int left, int right) {
+  left = constrain(left, -BENCH_PCT, BENCH_PCT);
+  right = constrain(right, -BENCH_PCT, BENCH_PCT);
   motors[0].target = left;
   motors[1].target = right;
   for (Motor &m : motors) m.want = 0;
   for (Motor &m : motors) apply(m);  // releases the brake on a wheel that's going to move
-  runUntil = millis() + ms;
+  runUntil = millis() + RUN_MS;
   running = left || right;
-  if (ms != RUN_MS) return;  // from the Pi, ten a second: don't fill the monitor
   Serial.printf("OK left %d%% right %d%% for %lu s (max %d%%)\n", left, right,
-                (unsigned long)(RUN_MS / 1000), MAX_PCT);
+                (unsigned long)(RUN_MS / 1000), BENCH_PCT);
 }
 
 #if defined(ESP32)
 // V: hold a speed. The first guess comes from the measured pulses per percent, then the
 // trim closes what's left. It only sets `target`: the ramp, the reversing pause, the brake
 // and MAX_PCT all still apply.
-static const float MAX_MPH = 1.5;          // raise with MAX_PCT once the cart is trusted
+static const float MAX_MPH = pilink::MAX_CMPH / 100.0f;
 static const float MIN_MPH = 0.3;          // slower than this is a stop: too few pulses
 static const float PPS_PER_PCT = 0.8;      // left wheel, unloaded, Dec 28
 static const float TRIM_GAIN = 1.0;        // percent per second, per pulse/s of error
 static const float TRIM_STEP = 3;          // percent per second at most: with a hall wire off, it creeps up, no surge
-static const float TRIM_MAX = 15;
+static const float TRIM_MAX = 25;
 static const uint32_t RAMPED_MS = 500;     // after a ramp, let the wheel catch up before trimming
 static const uint32_t HOLD_MS = 100;
 static const uint32_t NO_PULSE_MS = 2000;  // powered but no pulses: blocked, or a loose wire
@@ -270,7 +270,7 @@ void driveMph(float left, float right, uint32_t ms = RUN_MS) {
   runUntil = millis() + ms;
   holdSpeed();
   for (Motor &m : motors) apply(m);
-  if (ms != RUN_MS) return;
+  if (ms != RUN_MS) return;  // from the Pi, ten a second: don't fill the monitor
   Serial.printf("OK left %.2f mph right %.2f mph for %lu s (max %.1f)\n", mph[0], mph[1],
                 (unsigned long)(RUN_MS / 1000), MAX_MPH);
 }
@@ -282,17 +282,14 @@ void driveMph(float left, float right, uint32_t ms = RUN_MS) {
 static const uint8_t PI_RX = 18, PI_TX = 17;
 static const uint32_t PI_RUN_MS = 600;     // it repeats every 100 ms: silent this long = stop
 static const uint32_t PI_REPORT_MS = 200;
-// The Pi sends each wheel -100 to 100; what 100 means is decided here. True: a set speed,
-// held uphill too; needs BOTH wheels' hall wires (with one missing, every drive ends in
-// "no pulses" after 2 s). False: plain power.
-static const bool PI_HOLDS_SPEED = true;
-static const float PI_FULL_PCT = 20;       // about 1.2 mph unloaded; never past MAX_PCT
-static const float PI_FULL_MPH = MAX_MPH;
+// The Pi sends each wheel's speed; the top speed is set on its screen (Settings), up to
+// MAX_MPH. Holding it needs BOTH wheels' hall wires: with one missing, every drive ends in
+// "no pulses" after 2 s.
 
 // Speeds under MIN_MPH can't be held. Dropping them all would leave half the stick dead when
 // turning on the spot, so from half of it up a wheel goes at MIN_MPH.
-float piMph(int pct) {
-  float mph = pct * PI_FULL_MPH / 100;
+float piMph(int cmph) {
+  float mph = cmph / 100.0f;
   if (fabsf(mph) >= MIN_MPH) return mph;
   return fabsf(mph) < MIN_MPH / 2 ? 0 : mph > 0 ? MIN_MPH : -MIN_MPH;
 }
@@ -305,8 +302,7 @@ void piCommand(const pilink::Command &c) {
     if (running) easeOff("the Pi let go");
     fault = 0;
   } else if (c.kind == pilink::DRIVE && !fault) {  // after a fault it must let go first
-    if (PI_HOLDS_SPEED) driveMph(piMph(c.left), piMph(c.right), PI_RUN_MS);
-    else drive(lroundf(c.left * PI_FULL_PCT / 100), lroundf(c.right * PI_FULL_PCT / 100), PI_RUN_MS);
+    driveMph(piMph(c.left), piMph(c.right), PI_RUN_MS);
   }
 }
 
@@ -413,8 +409,8 @@ void setup() {
   stopNow("start");
   Serial.begin(115200);
   delay(200);
-  Serial.printf("\nmotor controller: F/B/L/R <pct>, V <mph>, S, STATUS. Max %d%%, each command lasts %lu s\n",
-                MAX_PCT, (unsigned long)(RUN_MS / 1000));
+  Serial.printf("\nmotor controller: F/B/L/R <pct>, V <mph>, S, STATUS. Max %d%% (V: %d mph), each command lasts %lu s\n",
+                BENCH_PCT, pilink::MAX_CMPH / 100, (unsigned long)(RUN_MS / 1000));
 }
 
 void loop() {

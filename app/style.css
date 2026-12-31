@@ -160,6 +160,11 @@ svg { display: block; }
 .note { font-size: 13px; line-height: 1.35; color: var(--muted); }
 .mrow { display: flex; gap: 8px; margin-top: auto; }
 .mrow .tbtn { height: 54px; }
+.speed { --u: 1px; display: flex; align-items: center; justify-content: space-between; margin: 14px 0; }
+.speed div { text-align: center; }
+.speed b { display: block; font-size: 60px; line-height: 1; font-variant-numeric: tabular-nums; }
+.speed span { font-size: 15px; color: var(--muted); }
+.step:disabled { opacity: .35; }
 .tbtn.on { background: rgba(139, 224, 107, .25); border-color: var(--accent); }
 
 /* score */

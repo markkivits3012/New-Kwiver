@@ -112,17 +112,22 @@ ignore its count. The firmware counts a level only once it has held for 0.56 ms.
 GPIO8 measures the cart's 40 V battery through a divider (S3 only):
 
 ```
-battery + --[22k]--[22k]--[22k]--[22k]--+-- GPIO8
-(after fuse and switch)                 +--[4.7k]--- GND
-                                        +--[100 nF]- GND
+battery + --[100k]--[100k]--[100k]--[100k]--+-- GPIO8
+(after fuse and switch)                     +--[22k]---- GND
+                                            +--[0.1 uF]- GND   (+ leg to GPIO8)
 ```
 
-- 42 V gives 2.13 V at GPIO8, 30 V gives 1.52 V. **Never above 2.4 V: check with a meter
+- 42 V gives 2.19 V at GPIO8, 30 V gives 1.56 V. **Never above 2.4 V: check with a meter
   before connecting GPIO8.** With the power off, the junction to GND should read about
-  4.5k to 4.7k; much more means the 4.7k isn't connected, and the pin would get far too much.
-- Four 22k, not three: if one shorts, the pin still gets only 2.8 V.
-- The first 22k goes at the battery end of the wire, under heat shrink: a wire that then
-  rubs through can only carry about 2 mA.
+  21k (22k beside the 400k string); much more means the 22k isn't connected, and the
+  pin would get far too much.
+- Four 100k, not fewer: if one shorts, the pin still gets only 2.9 V.
+- The first 100k goes at the battery end of the wire, under heat shrink: a wire that
+  then rubs through can only carry about 0.4 mA. The divider draws 0.1 mA from the battery.
+- All values chosen from parts on hand (Jan 1; the first plan, four 22k + 4.7k, used a
+  scarce 4.7k). The 0.1 uF (100 nF) keeps the reading steady at these resistances: a
+  ceramic 104, or the 0.1 uF 50V electrolytic from the kit (+ leg to GPIO8, stripe to
+  GND; its small leak is calibrated out, and 1 uF 50V is fine too if it reads jumpy).
 - **Calibrate:** compare `STATUS` in the monitor with a meter on the battery, and multiply
   `BATT_SCALE` in `src/main.cpp` by meter / `STATUS`.
 - With nothing connected, or under 20 V, there's no reading and the screen shows "–".

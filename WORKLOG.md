@@ -6,7 +6,8 @@ what's next). Details belong in the docs it links to; keep this short.
 
 ## Cart battery reading, Dec 31 2026 (code written, not wired or flashed)
 
-- Four 22k + 4.7k + 100 nF into **GPIO8** on the motor S3: wiring, the checks before
+- **Four 100k + 22k** + 0.1 uF (the kit's electrolytic, + to GPIO8) into **GPIO8** on the motor S3 (changed Jan 1 from four
+  22k + 4.7k to keep the few 4.7k; `BATT_SCALE` to match): wiring, the checks before
   connecting it and calibration are in [motor/README.md](motor/README.md), "The battery reading".
 - The S3 sends volts in a message of its own, so S3 and Pi needn't be updated together.
 - Tested on the PC only (`motor/sim/test_link.py`).

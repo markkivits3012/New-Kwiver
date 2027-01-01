@@ -151,10 +151,10 @@ void updateRate() {
 #endif
 
 #if defined(ESP32)
-// The cart battery (42 V full), through four 22k in a row to GPIO8, with 4.7k and 100 nF
-// from there to GND: 2.1 V when full. README.md, "The battery reading".
+// The cart battery (42 V full), through four 100k in a row to GPIO8, with 22k and 100 nF
+// from there to GND: 2.2 V when full. README.md, "The battery reading".
 static const uint8_t BATT_PIN = 8;
-static const float BATT_SCALE = (4 * 22 + 4.7f) / 4.7f;  // from the resistors; correct it with a meter
+static const float BATT_SCALE = (4 * 100 + 22.0f) / 22.0f;  // from the resistors; correct it with a meter
 static const float BATT_MIN_V = 20;        // less than this is no battery, not a flat one
 static const uint32_t BATT_MS = 1000;
 float battery = 0;                         // volts, 0 = not known

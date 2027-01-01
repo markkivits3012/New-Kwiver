@@ -4,15 +4,23 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Cart battery reading, Dec 31 2026 (code written, not wired or flashed)
+## Cart battery reading, Dec 31 2026 (works: 96% on the Pi, Jan 1)
 
 - **Four 100k + 22k** + 0.1 uF (the kit's electrolytic, + to GPIO8) into **GPIO8** on the motor S3 (changed Jan 1 from four
   22k + 4.7k to keep the few 4.7k; `BATT_SCALE` to match): wiring, the checks before
   connecting it and calibration are in [motor/README.md](motor/README.md), "The battery reading".
 - The S3 sends volts in a message of its own, so S3 and Pi needn't be updated together.
-- Tested on the PC only (`motor/sim/test_link.py`).
-- **Next:** Mark wires it and measures the battery and the junction together; flash the S3,
-  update the Pi, correct `BATT_SCALE`.
+- **Jan 1: wired, flashed, calibrated, on the Pi.** Junction read 2.18 V on a full pack
+  (meter 41.6 V) before GPIO8 was connected. The S3 first said 41.05 V; `BATT_SCALE`
+  corrected to **19.44** (a5786f8), now 41.62 V. The Pi's home page shows **96%**.
+- **Updating the Pi over SSH works** (home network, no USB stick). On the PC:
+  `python tools\make_update.py %TEMP%` then `scp %TEMP%\golfmap-update.tgz fampi@kwiver.local:`;
+  on the Pi: `rm -rf tashua-golf-map && tar xzf golfmap-update.tgz`, check with
+  `grep -c BATT_CURVE tashua-golf-map/server/motorlink.py` (or any new name) that it's the
+  new code, then `sudo bash tashua-golf-map/pi/update.sh && sudo reboot`. The first try
+  installed an old unpacked copy: always `rm -rf` before `tar`, and keep PC commands out of
+  the SSH window. Check what the Pi hears: `curl -sN --max-time 3
+  http://localhost:8080/api/trolley | head -2` (`"volts"`, `"battery"`).
 
 ## New home page, Dec 31 2026 (on the Pi and working)
 

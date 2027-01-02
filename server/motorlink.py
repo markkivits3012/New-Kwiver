@@ -28,6 +28,7 @@ REVERSE = 0.5               # of the top speed
 TURN = 0.4                  # stick hard over: each wheel this much of it faster / slower
 TURN_MPH = 0.6              # but never more: a high top speed mustn't make it spin
 BATT_STALE_S = 3.0          # it sends the battery's volts every second
+STILL_S = 1.0               # after moving: the compass is believed again this long after
 REST_S = 3.0                # the voltage dips under load: only believed this long after moving
 BATT_SMOOTH_S = 20.0
 BATT_SWAP_V = 1.0           # up this much at rest: another battery, or charged
@@ -73,8 +74,8 @@ def percent(volts):
 class MotorTrolley:
     hand_only = True         # TrolleyGate refuses every go-to
 
-    def __init__(self, fix, port=PORT, speeds=lambda: {"hand": 1.5}):
-        self.fix, self.port, self.speeds = fix, port, speeds
+    def __init__(self, fix, port=PORT, speeds=lambda: {"hand": 1.5}, compass=None):
+        self.fix, self.port, self.speeds, self.compass = fix, port, speeds, compass
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.fd = None
@@ -95,7 +96,7 @@ class MotorTrolley:
             fix = self.fix() or {}
             if time.time() - fix.get("t", 0) > FIX_STALE_S:
                 fix = {}
-            return {"lat": fix.get("lat"), "lon": fix.get("lon"), "heading": None,
+            return {"lat": fix.get("lat"), "lon": fix.get("lon"), "heading": self._heading(on),
                     "state": self.state if on else "none",
                     "msg": self.msg if on else "No contact with the motors",
                     "label": None, "goal": None, "path": [], "eta_s": None,
@@ -103,6 +104,16 @@ class MotorTrolley:
                     "volts": round(self.volts, 1) if batt else None,
                     "mph": self.report["mph"] if on else None,
                     "hand": True, "mock": False, "t": time.time()}
+
+    def _heading(self, on):
+        """Which way the cart faces, from the compass, only while it stands still: the
+        motors' current swings the compass tens of degrees (Jan 2, GPS 30 cm away).
+        Lock held."""
+        if not self.compass or not on:
+            return None
+        if (self.report or {}).get("moving") or time.time() - self.moved_at < STILL_S:
+            return None
+        return self.compass.heading()
 
     def goto(self, lat, lon, label, route=None):
         return False, "The cart can't drive itself yet."

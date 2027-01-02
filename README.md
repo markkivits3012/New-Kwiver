@@ -58,6 +58,9 @@ sun). It's remembered. The 3D view and 3D flyovers still use the photo.
   the tee and says **From tee**.
 - **Score button:** to par, holes played, gross and net so far; tap it for the card. While
   the cart moves, and for 3 s after, **STOP** takes its place.
+- **Which way the cart faces:** a small blue arrow on the GPS dot, from the compass in the
+  cart's GPS, shown only while the cart stands still (driving swings the compass). Set it
+  up once: `python3 server/compass.py` in [WIRING.md](WIRING.md).
 - **Dots at the bottom:** GPS, cart and remote, green when connected (for GPS: a position)
   and red when not. Under GPS: "No fix yet", or the fix's accuracy (e.g. "±3 yds",
   gpsd's estimate). Under cart and remote: their battery. The cart's comes

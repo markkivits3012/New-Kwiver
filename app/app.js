@@ -619,6 +619,14 @@
       const s = view.toScreen(fix.p);
       ctx.beginPath(); ctx.arc(s.x, s.y, Math.max((fix.acc || 0) * view.s, 16), 0, Math.PI * 2);
       ctx.fillStyle = "rgba(66,165,255,.22)"; ctx.fill();
+      // which way the cart faces: from its compass, sent only while it stands still
+      if (trolley && trolley.hand && trolley.heading != null) {
+        ctx.save();
+        ctx.translate(s.x, s.y); ctx.rotate(trolley.heading * Math.PI / 180 - cam.hdg);
+        ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(9, -6); ctx.lineTo(-9, -6); ctx.closePath();
+        ctx.fillStyle = "#2f8cff"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.restore();
+      }
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2);
       ctx.fillStyle = "#2f8cff"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
     }

@@ -12,8 +12,8 @@ On the Pi (I2C switched on by pi/gpio-serial.sh):
 
 Calibration (in /var/lib/golf-map/compass.json) takes out the field of the
 cart's own steel and magnets (offsets), the chip's uneven axes (scales), which
-way it's mounted (sign) and where the cart's front is (front). The same reading
-is in the server later, for driving itself.
+way it's mounted (sign) and where the cart's front is (front). The map server
+reads it with Reader and picks up a new calibration by itself.
 
 Standard library only: I2C through /dev/i2c-1 with ioctl.
 """
@@ -23,6 +23,7 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 
 BUS = "/dev/i2c-1"
@@ -193,6 +194,74 @@ def fit(samples, partial=False):
         raise ValueError(f"turned only {abs(turned):.0f} deg: turn at least one full circle")
     cal["sign"] = 1.0 if turned > 0 else -1.0
     return cal, abs(turned), (rx, ry)
+
+
+class Reader:
+    """The compass for the map server: read in the background, a few times a second.
+    heading() is None when there is no compass, no calibration, or no recent reading;
+    the caller decides whether to trust it (the motors swing it while driving)."""
+    EVERY_S = 0.2
+    RETRY_S = 10.0
+    STALE_S = 2.0
+    KEEP = 5                      # readings averaged
+
+    def __init__(self, path=BUS):
+        self.path = path
+        self.lock = threading.Lock()
+        self.chip, self.cal, self.cal_mtime = None, None, None
+        self.recent, self.at = [], 0.0
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def heading(self):
+        with self.lock:
+            if not self.recent or time.time() - self.at > self.STALE_S:
+                return None
+            # average as vectors: 359 and 1 make 0, not 180
+            x = sum(math.cos(math.radians(h)) for h in self.recent)
+            y = sum(math.sin(math.radians(h)) for h in self.recent)
+            return round(math.degrees(math.atan2(y, x)) % 360, 1)
+
+    def status(self):
+        return {"chip": self.chip.name if self.chip else None, "calibrated": bool(self.cal),
+                "heading": self.heading()}
+
+    def _cal(self):
+        # re-read after --calibrate or --front, without restarting the server
+        try:
+            m = os.stat(CAL_FILE).st_mtime
+        except OSError:
+            m = None
+        if m != self.cal_mtime:
+            self.cal_mtime, self.cal = m, load_cal()
+
+    def _loop(self):
+        bus, n = None, 0
+        while True:
+            try:
+                if not self.chip:
+                    bus = bus or Bus(self.path)
+                    self.chip = find(bus)
+                    if not self.chip:
+                        raise OSError("no compass")
+                if n % 25 == 0:
+                    self._cal()
+                n += 1
+                x, y, _ = self.chip.xyz()
+                with self.lock:
+                    if self.cal:
+                        self.recent = (self.recent + [heading(x, y, self.cal)])[-self.KEEP:]
+                        self.at = time.time()
+                    else:
+                        self.recent = []
+                time.sleep(self.EVERY_S)
+            except OSError:
+                self.chip = None
+                with self.lock:
+                    self.recent = []
+                if bus:
+                    bus.close()
+                    bus = None
+                time.sleep(self.RETRY_S)
 
 
 def open_compass():

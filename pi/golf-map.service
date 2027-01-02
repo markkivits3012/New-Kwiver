@@ -26,7 +26,8 @@ RestartSec=3
 # Least privilege: the server only reads /opt/tashua-golf-map, talks to gpsd,
 # writes its trolley command log to /var/lib/golf-map (StateDirectory), and
 # talks to the remote's radio bridge (an ESP32 wired to UART2, /dev/ttyAMA*,
-# or on USB, /dev/ttyACM*) and the motor controller (UART3, /dev/ttyAMA*).
+# or on USB, /dev/ttyACM*), the motor controller (UART3, /dev/ttyAMA*) and the
+# GPS's compass (I2C, /dev/i2c-1).
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -36,7 +37,9 @@ PrivateTmp=yes
 DevicePolicy=closed
 DeviceAllow=char-ttyAMA rw
 DeviceAllow=char-ttyACM rw
-SupplementaryGroups=dialout
+# the GPS's compass on I2C (/dev/i2c-1, group i2c): read only for the heading
+DeviceAllow=char-i2c rw
+SupplementaryGroups=dialout i2c
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

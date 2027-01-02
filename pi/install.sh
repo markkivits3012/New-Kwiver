@@ -62,6 +62,7 @@ echo "== map server service"
 # no such device type and a bridge plugged in later stays blocked.
 echo cdc_acm > /etc/modules-load.d/golf-map.conf
 modprobe cdc_acm 2>/dev/null || true
+getent group i2c >/dev/null || groupadd --system i2c   # the service joins it (compass)
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
 systemctl daemon-reload
 systemctl enable --now golf-map.service

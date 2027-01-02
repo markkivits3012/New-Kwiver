@@ -4,7 +4,7 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
-## Self-driving, step 1: the compass, Jan 2 2027 (not wired yet)
+## Self-driving, step 1: the compass, Jan 2 2027 (wired and calibrated on the cart)
 
 - Mark chose the compass first (heading standing still); target "within a few metres",
   so today's GPS, no RTK yet. Still missing before it drives itself: a hardware emergency
@@ -15,8 +15,23 @@ what's next). Details belong in the docs it links to; keep this short.
   I2C on. Wiring: SDA pin 3, SCL pin 5, check both are 3.3 V first ([WIRING.md](WIRING.md)).
   `wiring.svg` not updated.
 - Tested on the PC with a simulated chip only (both mounting ways: under 1 deg error).
-- **Next on the cart:** wire it, `sudo bash pi/gpio-serial.sh`, reboot, run it; compare the
-  size column with the motors off and driving (a big change = mount the GPS higher).
+- **On the cart, Jan 2:** QMC5883L at 0x0D. The GPS's SDA/SCL labels were swapped.
+  Calibrated: offsets 400 / -376, axes 590 / 596 (0.99), sign -1, front set at 180.
+  Mark checked N/E/S/W against his phone: "looks good". Standing still the heading holds
+  within 1 deg; **driving swings it about +-25 deg** (motor current, GPS only 30 cm from
+  the wheels; the real cart mounts it higher). So: trust the compass only when stopped,
+  GPS track and wheel pulses while moving. Re-calibrate after moving the GPS.
+- Progress line can show a wild figure in the first 2 s (fit on a small arc); harmless.
+- **In the map server (Jan 2, not on the Pi yet):** `compass.Reader` reads it 5x a second
+  in the background (re-reads compass.json after --calibrate/--front, retries if the chip
+  goes missing); `MotorTrolley` reports `heading` only when the S3 says not moving and
+  1 s after (`STILL_S`). Blue arrow on the GPS dot. Service: `DeviceAllow=char-i2c`,
+  group `i2c` (update.sh/install.sh make sure it exists, load i2c-dev). Tested on the PC:
+  reader and the still-only rule with a fake chip, the arrow at 800x480 with a faked
+  stream (45 deg on hole 1, up = 252: points down-right, correct).
+- `motor/sim/test_link.py`: 4 battery-percent checks fail, also before this change
+  (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
+- **Next:** wheel pulses to the Pi, then steering in the simulator.
 
 ## GPS accuracy on the home screen, Jan 2 2027 (simulator only)
 

@@ -610,7 +610,11 @@ def main():
     elif args.motor and remote.find_bridge(args.motor):  # the UART is on: pi/gpio-serial.sh
         from motorlink import MotorTrolley
         from trolley import TrolleyGate
-        _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor, _state["store"].speeds), None, None,
+        from compass import BUS, Reader
+        # the GPS's compass on I2C (pi/gpio-serial.sh): which way the cart faces standing still
+        _trolley["compass"] = Reader() if os.path.exists(BUS) else None
+        _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor, _state["store"].speeds,
+                                                    _trolley["compass"]), None, None,
                                        os.path.abspath(args.log_dir), _get_fix)
 
     start_remote(args)

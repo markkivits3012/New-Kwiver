@@ -48,7 +48,11 @@ echo "== map server"
 # The remote's radio bridge is a USB serial (ttyACM) device. Its driver must be
 # loaded before the server starts, or the sandbox's DeviceAllow=char-ttyACM finds
 # no such device type and a bridge plugged in later stays blocked.
-echo cdc_acm > /etc/modules-load.d/golf-map.conf
+# i2c-dev too, for the same reason: DeviceAllow=char-i2c (the compass). And the
+# i2c group the service joins must exist, or systemd won't start the map at all.
+printf 'cdc_acm\ni2c-dev\n' > /etc/modules-load.d/golf-map.conf
+modprobe i2c-dev 2>/dev/null || true
+getent group i2c >/dev/null || { groupadd --system i2c; echo "   added group i2c"; }
 modprobe cdc_acm 2>/dev/null || true
 install -m 0644 "$SRC/pi/golf-map.service" /etc/systemd/system/golf-map.service
 # On disk now, like the app files: written but unsaved, a reboot right after left

@@ -7,7 +7,7 @@ IST8310 (0x0C-0x0F) or HMC5883L (0x1E).
 
 On the Pi (I2C switched on by pi/gpio-serial.sh):
     python3 server/compass.py                 which chip, then live readings
-    sudo python3 server/compass.py --calibrate   turn the cart two full circles
+    sudo python3 server/compass.py --calibrate   turn the cart two full circles (shows progress)
     sudo python3 server/compass.py --front 90    the cart's front faces 90 deg now
 
 Calibration (in /var/lib/golf-map/compass.json) takes out the field of the
@@ -141,8 +141,9 @@ def find(bus):
     return None
 
 
-def load_cal(path=CAL_FILE):
+def load_cal(path=None):
     try:
+        path = path or CAL_FILE
         with open(path) as f:
             c = json.load(f)
         return {k: float(c[k]) for k in ("ox", "oy", "sx", "sy", "sign", "front")}
@@ -150,7 +151,8 @@ def load_cal(path=CAL_FILE):
         return None
 
 
-def save_cal(cal, path=CAL_FILE):
+def save_cal(cal, path=None):
+    path = path or CAL_FILE
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(cal, f, indent=1)
@@ -171,7 +173,7 @@ def heading(x, y, cal):
     return (cal["sign"] * raw_angle(x, y, cal) + cal["front"]) % 360
 
 
-def fit(samples):
+def fit(samples, partial=False):
     """Offsets and scales from readings taken over full circles; sign from which
     way the angle went while the cart turned clockwise (seen from above)."""
     xs, ys = [s[0] for s in samples], [s[1] for s in samples]
@@ -187,7 +189,7 @@ def fit(samples):
         a = raw_angle(s[0], s[1], cal)
         turned += (a - prev + 180) % 360 - 180
         prev = a
-    if abs(turned) < 300:
+    if abs(turned) < 300 and not partial:
         raise ValueError(f"turned only {abs(turned):.0f} deg: turn at least one full circle")
     cal["sign"] = 1.0 if turned > 0 else -1.0
     return cal, abs(turned), (rx, ry)
@@ -218,13 +220,21 @@ def watch(c):
 
 
 def calibrate(c, secs):
-    print(f"Turn the cart on the spot, to the RIGHT (clockwise), slowly, two full circles.")
-    print(f"Recording for {secs} s; starting in 3 s.")
+    print("Turn the cart on the spot, to the RIGHT (clockwise), slowly: two full circles.")
+    print(f"It stops by itself after two circles (or {secs:.0f} s). Starting in 3 s.")
     time.sleep(3)
-    samples, end = [], time.time() + secs
-    while time.time() < end:
-        samples.append(c.xyz())
-        time.sleep(0.05)
+    print("Go.", flush=True)
+    samples, t0, shown, turned = [], time.time(), 0, 0.0
+    try:
+        while time.time() - t0 < secs and turned < 720:
+            samples.append(c.xyz())
+            time.sleep(0.05)
+            if time.time() - t0 >= shown + 2:
+                shown += 2
+                turned = turned_so_far(samples)
+                print(f"  {shown:3d} s: turned about {turned:3.0f} of 720 deg", flush=True)
+    except KeyboardInterrupt:
+        print("  stopped early: saving if it turned a full circle")
     try:
         cal, turned, (rx, ry) = fit(samples)
     except ValueError as e:
@@ -236,8 +246,14 @@ def calibrate(c, secs):
     print(f"Saved to {CAL_FILE}: turned {turned:.0f} deg, offsets {cal['ox']:.0f} / {cal['oy']:.0f}, "
           f"axes {rx:.0f} / {ry:.0f} ({rx / ry:.2f}), sign {cal['sign']:+.0f}.")
     print("Axes far apart (below 0.8 or above 1.25) mean steel or a magnet too close to the GPS.")
-    if not old:
-        print("Next: point the cart's front at a known bearing and run --front <degrees>.")
+    print("Next: point the cart's front at a known bearing and run --front <degrees>.")
+
+
+def turned_so_far(samples):
+    try:
+        return fit(samples, partial=True)[1]
+    except ValueError:
+        return 0.0
 
 
 def front(c, bearing):

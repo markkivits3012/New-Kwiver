@@ -69,7 +69,7 @@ this ground and the Pi. The rest is in [motor/README.md](motor/README.md).
 
 **Before connecting SDA and SCL:** with the GPS powered and those two wires not on the
 Pi, measure each to GND. Connect only if both read 3.3 V or less (5 V would harm the Pi).
-The Pi has its own pull-ups on pins 3 and 5. I2C is switched on by `pi/gpio-serial.sh`;
+The Pi has its own pull-ups on pins 3 and 5. **On Mark's BK-880 the SDA and SCL labels were swapped** (Jan 2): "No compass found" with nothing answering on the bus means swap the two wires. I2C is switched on by `pi/gpio-serial.sh`;
 `python3 server/compass.py` says which chip it found and shows live readings.
 
 **Where the GPS sits matters for the compass:** away from the wheel motors (strong magnets),

@@ -222,8 +222,17 @@
     api("/api/updates").then(r => {
       updReady = !!r.restart;
       if (updReady && r.t && (r.installed || []).length) updSeen = r.t;
+      listInstalled(r);
       updBanner();
     }, () => {});
+  }
+  // new courses join the Menu's list, however they came (the button, or a check the
+  // cart made by itself): each install has its own time
+  let listAt = null;
+  function listInstalled(r) {
+    if (r.state !== "done" || !(r.installed || []).length || r.t === listAt) return;
+    listAt = r.t;
+    api("/api/courses").then(cs => { courses = cs.courses; hidden = cs.hidden || []; }, () => {});
   }
   function restartForUpdate() {
     modal(`<h2>Restarting…</h2><p>One moment.</p>`, true);
@@ -604,13 +613,9 @@
           <button class="tbtn go" data-act="upd-check"${busy || !upd.paired ? " disabled" : ""}>${busy ? "Checking…" : "Check for updates"}</button></div>
       </div></div>`;
   }
-  let updWas = null;
   function pollUpdates() {
     api("/api/updates").then(r => {
-      // new courses: refresh the Menu's list once the download is done
-      if (updWas && updWas !== "done" && r.state === "done" && (r.installed || []).length)
-        api("/api/courses").then(cs => { courses = cs.courses; hidden = cs.hidden || []; }, () => {});
-      updWas = r.state;
+      listInstalled(r);
       upd = r;
     }, () => {});
   }

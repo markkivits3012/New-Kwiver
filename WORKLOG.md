@@ -36,6 +36,16 @@ what's next). Details belong in the docs it links to; keep this short.
   (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
 - **Next:** wheel pulses to the Pi, then steering in the simulator.
 
+## Course list didn't show a newly installed course, Jan 2 2027 (fixed, PC only)
+
+- Mark: TPC River Highlands "installed" but wasn't in the course selector. The screen
+  loaded the list at start and refreshed it only while Settings > Course updates was open
+  and caught a checking -> done change; a quick check, or one the cart made by itself,
+  was missed until the map restarted. Now `listInstalled()` in menus.js refreshes on any
+  new install (its time), from the Settings poll and the 20 s background watch. Tested
+  with a stand-in site: menu 7 -> 8 courses with no restart. If TPC still isn't listed
+  after a reboot, it's something else (check downloads.json, /api/courses on the Pi).
+
 ## Self-driving, step 4: connected to the real cart, behind a switch, Jan 2 2027 (PC only)
 
 - `pi/self-drive.sh field|course|off` writes `/var/lib/golf-map/self-drive` and restarts

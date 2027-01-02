@@ -24,6 +24,7 @@ COPIES = 5                  # of a stop or a let-go: the line may garble one
 DRIVE_TIMEOUT_S = 0.6       # the remote sends every 0.2 s while the stick is pushed
 HEARD_S = 1.0               # it reports every 0.2 s: silent this long = no contact
 FIX_STALE_S = 10.0
+ODO_STALE_S = 1.0          # the S3 sends P every 0.2 s
 REVERSE = 0.5               # of the top speed
 TURN = 0.4                  # stick hard over: each wheel this much of it faster / slower
 TURN_MPH = 0.6              # but never more: a high top speed mustn't make it spin
@@ -81,6 +82,7 @@ class MotorTrolley:
         self.fd = None
         self.state, self.msg = "idle", "Ready"
         self.heard, self.report = 0.0, None   # when it last reported, and what
+        self.odo, self.odo_at = None, 0.0     # metres each wheel went (+ forward) since the S3 started
         self.volts, self.volts_at = None, 0.0  # the battery now, dips and all
         self.rested, self.moved_at = None, 0.0 # ... and at rest, smoothed: for the percent
         self.want, self.last_drive = (0, 0), 0.0
@@ -103,6 +105,7 @@ class MotorTrolley:
                     "battery": percent(self.rested) if batt else None,
                     "volts": round(self.volts, 1) if batt else None,
                     "mph": self.report["mph"] if on else None,
+                    "odo": self.odo if on and time.time() - self.odo_at < ODO_STALE_S else None,
                     "hand": True, "mock": False, "t": time.time()}
 
     def _heading(self, on):
@@ -192,12 +195,16 @@ class MotorTrolley:
             time.sleep(1)
 
     def _got(self, line):
-        """A report: M <moving> <left %> <right %> <left mph> <right mph> <ms up> <fault>
-        or the battery: B <1/100 V>"""
+        """A report: M <moving> <left %> <right %> <left mph> <right mph> <ms up> <fault>,
+        the battery: B <1/100 V>, or how far the wheels went: P <left mm> <right mm>"""
         f = (unframe(line) or "").split()
         try:
             if len(f) == 2 and f[0] == "B":
                 return self._battery(int(f[1]) / 100)
+            if len(f) == 3 and f[0] == "P":
+                with self.lock:
+                    self.odo, self.odo_at = (int(f[1]) / 1000, int(f[2]) / 1000), time.time()
+                return
             if len(f) != 8 or f[0] != "M":
                 return
             r = {"moving": f[1] == "1", "pct": (int(f[2]), int(f[3])),

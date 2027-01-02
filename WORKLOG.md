@@ -22,7 +22,10 @@ what's next). Details belong in the docs it links to; keep this short.
   the wheels; the real cart mounts it higher). So: trust the compass only when stopped,
   GPS track and wheel pulses while moving. Re-calibrate after moving the GPS.
 - Progress line can show a wild figure in the first 2 s (fit on a small arc); harmless.
-- **In the map server (Jan 2, not on the Pi yet):** `compass.Reader` reads it 5x a second
+- **In the map server (Jan 2, on the Pi, a9235d5):** indoors `/api/trolley` gives a heading
+  when stopped, `null` while driving, and it follows turns (Mark: "everything looks good").
+  The arrow on the map still to be seen outside with a GPS fix.
+  Details: `compass.Reader` reads it 5x a second
   in the background (re-reads compass.json after --calibrate/--front, retries if the chip
   goes missing); `MotorTrolley` reports `heading` only when the S3 says not moving and
   1 s after (`STILL_S`). Blue arrow on the GPS dot. Service: `DeviceAllow=char-i2c`,
@@ -32,6 +35,18 @@ what's next). Details belong in the docs it links to; keep this short.
 - `motor/sim/test_link.py`: 4 battery-percent checks fail, also before this change
   (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
 - **Next:** wheel pulses to the Pi, then steering in the simulator.
+
+## Self-driving, step 2: wheel distances to the Pi, Jan 2 2027 (PC only)
+
+- S3 sends `P <left mm> <right mm>` every 0.2 s, a line of its own (S3 and Pi can be
+  updated separately). Pulses are signed by the direction each wheel was last driven
+  (it only reverses after standing still); pushed backward by hand unpowered, it counts
+  wrong. `motorlink` puts metres in the status as `"odo": [left, right]`, None when stale.
+- `motor/sim/test_link.py`: new checks pass (3 s forward at 1.5 mph: 1.99 / 1.99 m;
+  back at half speed: -1.0 / -0.96; spin right: +0.79 / -0.79; still: no change). The
+  same 4 old battery checks still fail.
+- **To check on the cart:** flash the S3, update the Pi; `STATUS` in the S3 monitor shows
+  `distance:`; push the cart 10 m along a tape with the remote, compare.
 
 ## GPS accuracy on the home screen, Jan 2 2027 (simulator only)
 

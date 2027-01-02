@@ -230,6 +230,28 @@ def main():
     t = until(lambda: both() == ("braked", "braked"), 3)
     ok("remote goes silent: stops", t and t < 1.5 and "remote" in g.status()["msg"], f"{t} s, {g.status()['msg']}")
 
+    # how far each wheel went: P lines, + forward
+    odo = lambda: g.status()["odo"]  # noqa: E731
+    time.sleep(1)
+    o0 = odo()
+    ok("wheel distances arrive", o0 is not None, g.status())
+    push(1, 0, 3), g.drive(0, 0), time.sleep(1.5)
+    o1 = odo()
+    d = (o1[0] - o0[0], o1[1] - o0[1])
+    ok("forward 3 s at 1.5 mph: both wheels about 1.5-2 m on", all(1.2 < x < 2.3 for x in d)
+       and abs(d[0] - d[1]) < 0.1, d)
+    push(-1, 0, 3), g.drive(0, 0), time.sleep(1.5)
+    o2 = odo()
+    d = (o2[0] - o1[0], o2[1] - o1[1])
+    ok("back 3 s at half speed: both wheels about 0.6-1 m back", all(-1.2 < x < -0.5 for x in d), d)
+    push(0, 1, 3), g.drive(0, 0), time.sleep(1.5)
+    o3 = odo()
+    d = (o3[0] - o2[0], o3[1] - o2[1])
+    ok("turning right on the spot: left on, right back, the same", d[0] > 0.5 and d[1] < -0.5
+       and abs(d[0] + d[1]) < 0.1, d)
+    time.sleep(1)
+    ok("standing still: no change", odo() == o3, (odo(), o3))
+
     for cmd in ({"cmd": "goto", "target": "next_tee", "hole": 1}, {"cmd": "check", "lat": 41, "lon": -73},
                 {"cmd": "ask", "lat": 41, "lon": -73}):
         ok(f"refuses to drive itself: {cmd['cmd']}", g.command(cmd)[0] is False, g.command(cmd)[1])

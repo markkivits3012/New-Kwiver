@@ -184,6 +184,7 @@ whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
 | `S` | Pi: stop and brake now |
 | `M <moving> <left %> <right %> <left mph> <right mph> <ms since start> <fault>` | S3, every 0.2 s: the real power, measured speeds; fault 1 = a powered wheel gave no pulses, and it won't move until let go |
 | `B <1/100 V>` | S3, every second: the battery, only while there's a reading |
+| `P <left mm> <right mm>` | S3, every 0.2 s: how far each wheel went since the S3 started, + forward (hall pulses signed by the direction the wheel was last driven; `STATUS` shows it too). An S3 or Pi without it ignores it |
 
 - **It stops by itself 0.6 s after the Pi's last command**, whatever the reason. The
   Pi stops it 0.6 s after the remote's last command.

@@ -103,6 +103,23 @@ volatile uint32_t pulses[2], pulseUs[2];   // count, and when the last one came
 uint32_t zeroAt[2];  // Z: counts shown from here
 float rate[2];       // pulses per second; no sign, one hall wire can't tell direction
 
+// How far each wheel went, + forward. One hall wire has no direction, but a wheel only
+// reverses after standing still (DIR_SETTLE_MS), so each pulse takes the direction it was
+// last driven. Pushed by hand the other way while unpowered, it counts wrong (rare).
+int32_t odo[2];       // pulses, signed
+uint32_t odoSeen[2];
+int8_t odoDir[2] = {1, 1};
+static const float MM_PER_PULSE = WHEEL_IN * 25.4f / PULSES_PER_TURN;
+
+void updateOdo() {
+  for (int i = 0; i < 2; i++) {
+    uint32_t n = pulses[i];
+    if (motors[i].now) odoDir[i] = motors[i].now > 0 ? 1 : -1;
+    odo[i] += (int32_t)(n - odoSeen[i]) * odoDir[i];
+    odoSeen[i] = n;
+  }
+}
+
 // Sampled, not edge interrupts: the motor PWM's noise on a slow edge would count several
 // times. A new level counts once it has held for HOLD samples (0.56 ms; a real pulse
 // lasts far longer). SAMPLE_US isn't a multiple of the PWM's 100 us, or the samples
@@ -341,6 +358,14 @@ void piReport() {
   Serial1.write((const uint8_t *)f, pilink::frame(f, sizeof f, t));
 }
 
+// P <left mm> <right mm>: how far each wheel went since the S3 started, + forward. A
+// line of its own, like B, so a Pi or an S3 without it still understands the rest.
+void piOdo() {
+  char t[40], f[52];
+  snprintf(t, sizeof t, "P %ld %ld", lroundf(odo[0] * MM_PER_PULSE), lroundf(odo[1] * MM_PER_PULSE));
+  Serial1.write((const uint8_t *)f, pilink::frame(f, sizeof f, t));
+}
+
 // B <1/100 V>: the battery, only while there's a reading. A line of its own, so that a
 // Pi or an S3 without it still understands the rest.
 void piBattery() {
@@ -364,6 +389,7 @@ void piLoop() {
   if (millis() - lastReport < PI_REPORT_MS) return;
   lastReport = millis();
   piReport();
+  piOdo();
 }
 #endif
 
@@ -376,6 +402,8 @@ void status() {
     Serial.printf("%s: %lu pulses, %.1f/s = %.2f mph (asked %.2f)\n", motors[i].name,
                   (unsigned long)(pulses[i] - zeroAt[i]), rate[i], rate[i] / PPS_PER_MPH,
                   motors[i].want / PPS_PER_MPH);
+  Serial.printf("distance: left %.2f m, right %.2f m (+ forward)\n", odo[0] * MM_PER_PULSE / 1000,
+                odo[1] * MM_PER_PULSE / 1000);
   if (battery) Serial.printf("battery: %.2f V (%.3f V at GPIO%d)\n", battery, battery / BATT_SCALE, BATT_PIN);
   else Serial.println("battery: no reading");
   if (piHeard) Serial.printf("Pi: last command %lu ms ago%s\n", (unsigned long)(millis() - piHeard),
@@ -466,6 +494,7 @@ void loop() {
   }
   if (running && (int32_t)(millis() - runUntil) >= 0) easeOff("time up (repeat the command to keep going)");
 #if defined(ESP32)
+  updateOdo();
   piLoop();
   updateRate();
   static uint32_t lastBatt = 0;

@@ -36,6 +36,12 @@ what's next). Details belong in the docs it links to; keep this short.
   (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
 - **Next:** wheel pulses to the Pi, then steering in the simulator.
 
+## Self-drive: no 30 m limit, Jan 2 2027
+
+- Mark: hard to zoom in enough to pick a spot under 30 m, and at 1 mph it's easy to
+  stop. `SELF_MAX_GOAL_M` removed: the gate's `MAX_GOAL_M` (800 m) applies. Speed cap
+  (1 mph) and all stop reasons unchanged. test_selfdrive: 120 m allowed, 900 m refused.
+
 ## First self-drive try on the course: "a wheel isn't turning", Jan 2 2027 (fixed, PC only)
 
 - Mark at Tashua, self-drive `course`: hold, Send cart, GO all worked; then a faint buzz

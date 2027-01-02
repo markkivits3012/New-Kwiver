@@ -5,7 +5,7 @@ motor/README.md ("The link to the Pi"); keep in step with motor/src/pilink.h.
 
 Hand driving from the remote's joystick: the golfer steers by eye. Driving itself
 to a spot (steer.py) only when switched on (pi/self-drive.sh, for field tests), at
-SELF_MAX_MPH at most and SELF_MAX_GOAL_M away at most. It sees no obstacles: someone
+SELF_MAX_MPH at most, as far as the gate allows (MAX_GOAL_M). It sees no obstacles: someone
 walks beside it with STOP in hand.
 
 Timers stop the wheels: here, DRIVE_TIMEOUT_S after the remote's last command (hand)
@@ -42,7 +42,6 @@ BATT_CURVE = ((30.0, 0), (34.5, 5), (36.8, 10), (37.4, 20), (37.7, 30), (37.9, 4
               (38.7, 60), (39.2, 70), (39.8, 80), (40.6, 90), (41.8, 100))
 FAULTS = {1: "a wheel isn't turning"}
 SELF_MAX_MPH = 1.0          # driving itself: slower than Settings until it's proven
-SELF_MAX_GOAL_M = 30.0
 BEAT_S = 3.0                # driving itself: the screen's heartbeat (every second) must keep coming
 
 
@@ -79,7 +78,6 @@ def percent(volts):
 
 
 class MotorTrolley:
-    max_goal_m = SELF_MAX_GOAL_M
     straight_only = True     # steer.py drives in a straight line: the gate checks the line
 
     def __init__(self, fix, port=PORT, speeds=lambda: {"hand": 1.5}, compass=None, self_drive=False):

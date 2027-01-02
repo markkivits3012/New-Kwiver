@@ -8,7 +8,8 @@
 #   sudo bash pi/self-drive.sh off      back to hand driving only (the default)
 #   sudo bash pi/self-drive.sh          says which it is
 #
-# At most 1 mph (less if Settings > Cart speed says so) and 30 m away; GO on the remote
+# At most 1 mph (less if Settings > Cart speed says so), no closer distance limit (Mark,
+# Jan 2: hard to pick a spot that close on the screen; easy to stop at 1 mph); GO on the remote
 # starts each drive. Restarts the map server. Safe to re-run; prints what it changed.
 set -euo pipefail
 FILE=/var/lib/golf-map/self-drive

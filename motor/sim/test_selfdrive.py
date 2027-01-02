@@ -130,8 +130,10 @@ def main():
 
     print("-- what it refuses")
     r = Rig(seed=3)
-    okc, msg = r.g.command({"cmd": "check", **dict(zip(("lat", "lon"), r.c.local.latlon(0, 45)))})
-    ok("45 m away: refused (30 m limit)", not okc and "limit is 30" in msg, msg)
+    okc, msg = r.g.command({"cmd": "check", **dict(zip(("lat", "lon"), r.c.local.latlon(0, 120)))})
+    ok("120 m away: allowed (no closer limit than the gate's)", okc, msg)
+    okc, msg = r.g.command({"cmd": "check", **dict(zip(("lat", "lon"), r.c.local.latlon(0, 900)))})
+    ok("900 m away: refused (the gate's 800 m)", not okc and "limit is 800" in msg, msg)
     okg, msg = r.g.command({"cmd": "goto", "target": "next_tee", "hole": 1})
     ok("Next tee and the like: refused for now", not okg, msg)
     r.c.gps_on, r.c.fix = False, None

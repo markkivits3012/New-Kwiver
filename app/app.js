@@ -638,8 +638,16 @@
 
   // Trolley: planned path, goal ring, and an arrow pointing where it's heading.
   function drawTrolley() {
-    if (!trolley || trolley.hand) return; // hand-driven: it is the cart, and the GPS dot shows that
+    if (!trolley) return;
     const T = trolley;
+    if (T.hand) { // it is the cart, and the GPS dot shows it: just where it's going
+      if (T.goal) {
+        const g = view.toScreen(proj(T.goal));
+        ctx.beginPath(); ctx.arc(g.x, g.y, 11, 0, Math.PI * 2);
+        haloStroke(4, "#ffa53b");
+      }
+      return;
+    }
     if (T.path.length > 1) {
       path(T.path.map(proj), false);
       haloStroke(4, "#ffa53b", [10, 6]);
@@ -1004,7 +1012,7 @@
     if (flight) { stopFlyover(); gesture = { kind: "done" }; return; } // any touch skips the flyover
     if (fingers.size === 2) return gesture && gesture.kind === "done" ? undefined : grab("zoom");
     const g = gesture = { kind: "tap", from: canvasAt(e.clientX, e.clientY), pts: [[e.clientX, e.clientY, 0]], t0: e.timeStamp };
-    if (trolley && !trolley.hand) setTimeout(() => {
+    if (trolley && (!trolley.hand || trolley.self)) setTimeout(() => {
       if (gesture !== g || g.moved) return; // lifted, dragged or pinched by now
       gesture = { kind: "done" };           // letting go is not a tap
       holdSpot(view.toWorld(g.from.x, g.from.y));

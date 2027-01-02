@@ -564,7 +564,9 @@
     };
     return `<div class="cols">
       ${card("hand", `With the stick pushed all the way. Half of this in reverse. From ${SPEEDS.hand[1]} to ${SPEEDS.hand[2]} mph.`)}
-      ${card("self", `${hand ? "Saved for later: the cart can't drive itself yet." : "When the cart drives itself to a spot."} From ${SPEEDS.self[1]} to ${SPEEDS.self[2]} mph.`)}
+      ${card("self", `${hand && !T.self ? "Saved for later: the cart can't drive itself yet."
+        : hand ? "When the cart drives itself to a spot: 1 mph at most while it's being tested."
+        : "When the cart drives itself to a spot."} From ${SPEEDS.self[1]} to ${SPEEDS.self[2]} mph.`)}
       </div>`;
   }
 

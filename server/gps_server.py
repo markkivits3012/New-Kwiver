@@ -114,6 +114,16 @@ def _set_fix(fix):
         _latest["fix"] = fix
 
 
+def self_drive_mode(folder):
+    """pi/self-drive.sh writes "course" or "field" to <state>/self-drive; else off (None)."""
+    try:
+        with open(os.path.join(folder, "self-drive")) as f:
+            m = f.read().strip()
+    except OSError:
+        return None
+    return m if m in ("course", "field") else None
+
+
 def _get_fix():
     with _lock:
         return _latest["fix"]
@@ -613,9 +623,19 @@ def main():
         from compass import BUS, Reader
         # the GPS's compass on I2C (pi/gpio-serial.sh): which way the cart faces standing still
         _trolley["compass"] = Reader() if os.path.exists(BUS) else None
+        # driving itself: off unless pi/self-drive.sh wrote "course" or "field" here
+        mode = self_drive_mode(args.log_dir)
+        k = course = None
+        if mode == "course":
+            from keepout import KeepOut
+            course = load_course()
+            k = KeepOut(course, terrain=coursedir.path(args.course, "server", "terrain.json"))
+        if mode:
+            print(f"SELF-DRIVE ON ({mode}): the cart may drive itself to a spot held on the map")
         _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor, _state["store"].speeds,
-                                                    _trolley["compass"]), None, None,
-                                       os.path.abspath(args.log_dir), _get_fix)
+                                                    _trolley["compass"], self_drive=bool(mode)), k, course,
+                                       os.path.abspath(args.log_dir), _get_fix,
+                                       remote_linked=lambda: _remote["link"].status()["state"] == "linked")
 
     start_remote(args)
     print(f"Serving {os.path.abspath(APP_DIR)} [{load_course()['name']}] on http://{args.bind}:{args.port}"

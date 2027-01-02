@@ -140,11 +140,26 @@ Pillow, and run `fetch_aerial.py` first):
 python tools/fetch_elevation.py
 ```
 
-## Self-driving trolley (mock for now)
+## Self-driving trolley
 
-The real trolley connection waits on Mark's ROS details (see
-[PLAN-trolley.md](PLAN-trolley.md)). Until then, a **mock trolley** shows how it
-will work:
+### The real cart, for field tests (Jan 2027)
+
+Off unless switched on, on the Pi: `sudo bash pi/self-drive.sh field` (an empty area:
+only the distance is checked), `course` (the course showing: a legal spot, in a straight
+line that crosses no green, tee, bunker or water) or `off`. Then hold the map, tap
+**Send cart**, press **GO** on the remote. It turns to face the spot (compass), drives
+there at 1 mph at most (less if Settings says so), 30 m at most, and stops within about
+1-3 m of where the GPS says the spot is (the GPS itself is a couple of metres off).
+**It sees no obstacles: walk beside it with STOP in hand.** It stops on STOP, the
+remote's stick (which takes over), the screen going quiet for 3 s, the GPS lost, rough
+or jumping, not getting closer, or driving much further than the spot is; the screen
+says why. How it steers: `server/steer.py`; tests: `motor/sim/test_steer.py` (simulated
+cart) and `motor/sim/test_selfdrive.py` (the whole chain). Next tee / Green side / Come
+to me are refused for now.
+
+### The mock trolley
+
+The mock trolley shows the full design (routes, named targets) on a PC:
 
 ```bash
 python server/gps_server.py --sim --sim-rate 0.25 --mock-trolley --trolley-speedup 4

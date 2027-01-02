@@ -36,6 +36,32 @@ what's next). Details belong in the docs it links to; keep this short.
   (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
 - **Next:** wheel pulses to the Pi, then steering in the simulator.
 
+## Self-driving, step 4: connected to the real cart, behind a switch, Jan 2 2027 (PC only)
+
+- `pi/self-drive.sh field|course|off` writes `/var/lib/golf-map/self-drive` and restarts
+  the server; default off (every go-to refused, as before). `field`: no keep-out map, only
+  the distance. `course`: KeepOut for the course showing; the spot legal and the straight
+  line clear (`k.clear`), since steer.py drives straight.
+- `MotorTrolley(self_drive=True)`: goto starts `steer.Steer` at 1 mph max
+  (`SELF_MAX_MPH`, Settings can only lower it), 30 m max (`max_goal_m`); a `_steering`
+  thread at 10 Hz. Stops: STOP, the stick (hand takes over), screen heartbeat gone 3 s
+  (`BEAT_S`), no wheel distances, steering silent 0.6 s, motor restart/fault, and all of
+  steer.py's. Refuses to start without P lines (old S3 firmware). Status has `self`,
+  `goal`, `label`.
+- Gate: `max_goal_m`, `straight_only` (named targets refused), no keep-out map = distance
+  only; the real cart's gate now knows whether the remote is linked.
+- Screen: hold-to-send when `trolley.self`; goal ring for the real cart; speed note.
+- Tested on the PC: `motor/sim/test_selfdrive.py` (real gate + MotorTrolley + steer.py,
+  simulated cart, real time): off refuses; held spot + GO drives, arrives 2.0 m off at
+  1.00 mph max with Settings at 3; 45 m / Next tee / no GPS refused; STOP (brakes),
+  screen quiet, stick takeover, GPS lost all stop it. Screen at 800x480 (faked stream):
+  Send cart only with self-drive on, STOP "Driving" and the goal ring while driving.
+  test_steer all pass; test_link the same 4 old battery failures.
+- **First field test (not done):** empty area, `sudo bash tashua-golf-map/pi/self-drive.sh
+  field`, good GPS (the screen's "±N yds" small), compass calibrated where the GPS sits,
+  spots 10-20 m away, Mark beside it with the remote; power switch as the last resort
+  (cuts the brakes too: it rolls). `off` afterwards.
+
 ## Self-driving, step 3: drive to a point, in the simulator, Jan 2 2027 (PC only)
 
 - `server/steer.py` (pure logic, not connected: the real cart still refuses every

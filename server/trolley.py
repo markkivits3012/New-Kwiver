@@ -20,7 +20,10 @@ drive command, and refuses to drive into keep-out ground.
 
 A trolley backend needs the same five methods as MockTrolley: status(),
 goto(lat, lon, label, route), stop(why), heartbeat(), drive(v, w). One with
-hand_only = True (motorlink.py) is never sent anywhere: keepout may be None.
+hand_only = True (motorlink.py) is never sent anywhere: keepout may be None. It may
+set max_goal_m (a closer limit) and straight_only (it drives a straight line: the
+line is checked, named targets are refused). Without a keep-out map (a field test
+away from a course) a spot is only checked for distance.
 """
 import datetime
 import json
@@ -106,6 +109,13 @@ class TrolleyGate:
         return ok, msg
 
     # ---- a spot held on the map ----------------------------------------------------
+    def _far(self, a, b):
+        """Metres between two lat/lons (no keep-out map in a field test)."""
+        if self.k:
+            return self.k.length_m([a, b])
+        k = math.cos(math.radians(a[0]))
+        return math.hypot((b[1] - a[1]) * k, b[0] - a[0]) * 111320.0
+
     def _spot(self, body, status):
         """-> (lat, lon, yards from the trolley) or raise ValueError(reason)."""
         try:
@@ -114,16 +124,23 @@ class TrolleyGate:
             raise ValueError("Bad position.")
         if not (math.isfinite(p[0]) and math.isfinite(p[1])):
             raise ValueError("Bad position.")
-        ok, why = self.k.check(p)
-        if not ok:
-            raise ValueError(f"Can't send it there: it's {why}.")
+        if status["lat"] is None:
+            raise ValueError("The cart has no GPS position.")
+        if self.k:
+            ok, why = self.k.check(p)
+            if not ok:
+                raise ValueError(f"Can't send it there: it's {why}.")
         at = (status["lat"], status["lon"])
-        far = self.k.length_m([at, p])
-        if far > MAX_GOAL_M:
-            raise ValueError(f"That's {far:.0f} m away; the limit is {MAX_GOAL_M:.0f} m.")
+        far, limit = self._far(at, p), getattr(self.t, "max_goal_m", MAX_GOAL_M)
+        if far > limit:
+            raise ValueError(f"That's {far:.0f} m away; the limit is {limit:.0f} m.")
         if status["state"] in ("driving", "manual"):
             raise ValueError("The cart is moving. Stop it first.")
-        if not self.k.plan(at, p):
+        if self.k and getattr(self.t, "straight_only", False):
+            # the real cart drives a straight line: nothing it mustn't cross may be on it
+            if not self.k.clear(self.k.xy(at), self.k.xy(p)):
+                raise ValueError("Something it mustn't cross is in the way. Pick a spot in a straight clear line.")
+        elif self.k and not self.k.plan(at, p):
             raise ValueError("No route to that spot.")
         return p[0], p[1], round(far * YD)
 
@@ -161,7 +178,7 @@ class TrolleyGate:
             ok, msg = True, "Cancelled."
         else:
             entry["request"] = [taken["lat"], taken["lon"]]
-            if status["state"] in ("driving", "manual") or self.k.length_m([taken["at"], at]) > ASK_MOVED_M:
+            if status["state"] in ("driving", "manual") or at[0] is None or self._far(taken["at"], at) > ASK_MOVED_M:
                 ok, msg = False, "The cart has moved. Ask again."
             else:
                 ok, msg = self._go(stops, taken["lat"], taken["lon"], "the marker", None)
@@ -213,6 +230,8 @@ class TrolleyGate:
                     raise ValueError("Hold the map, then confirm on the remote.")
                 if body.get("target") not in TARGETS:
                     raise ValueError("Unknown target.")
+                if getattr(self.t, "straight_only", False):
+                    raise ValueError("For now it only drives to a spot held on the map.")
                 now = time.time()
                 if now - self.last_goto < GOTO_MIN_INTERVAL_S:
                     raise ValueError("Too many commands; wait a second.")

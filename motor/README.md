@@ -194,8 +194,10 @@ whole and intact is ignored. [`src/pilink.h`](src/pilink.h) and
   to start with); the Pi scales the stick to it. Raising the limit itself means `MAX_CMPH`
   here and `SPEED_RANGE` in `../server/store.py`.
 - The speed is held from the hall pulses, with up to `MAX_PCT` power. The slowest speed it can hold is 0.3 mph: a wheel asked for less goes
-  at 0.3, or stops below 0.15. It needs **both** hall wires: if a powered wheel gives no
-  pulses for 2 s, both stop until the stick is let go.
+  at 0.3, or stops below 0.15. Until a wheel has turned, its power rises quickly (12% a
+  second, up to 35%): starting on grass, or turning on the spot, takes far more than the
+  bench figure; once it turns, half that extra comes off. It needs **both** hall wires: if
+  a powered wheel gives no pulses for 3 s, both stop until the stick is let go.
 - **Flash the S3 and update the Pi together.** Until Dec 31 2026 the Pi sent percents
   (`D`); each side ignores the other's old message, so a mismatched pair doesn't move.
 - Back is half speed; the stick hard over turns the cart on the spot (left and
@@ -241,9 +243,9 @@ for "forward", flip its `rev` in `src/main.cpp`. Speed ramps up and down
 (1% every 20 ms: from 4 mph to a stop takes about 1.4 s), and a wheel only reverses after it has stopped.
 
 `V` goes from 0.3 to 4 mph (`MAX_MPH`), and never past `MAX_PCT`
-power. It starts from the measured pulses per percent and trims from there. If a
-powered wheel gives no pulses for 2 s (blocked, or a loose hall wire), both wheels
-slow to a stop. **Other wheels:** change `WHEEL_IN`, the distance around in inches
+power. It starts from the measured pulses per percent and trims from there, quickly
+until the wheel first turns (up to `START_MAX_PCT`, 35%). If a powered wheel gives no
+pulses for 3 s (blocked, or a loose hall wire), both wheels slow to a stop. **Other wheels:** change `WHEEL_IN`, the distance around in inches
 (20.25 now, about 31.4 for 10 in ones).
 
 ## Not done yet

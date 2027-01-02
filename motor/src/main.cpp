@@ -44,6 +44,8 @@ struct Motor {
   float trim;               // V: percent added to the first guess to get there
   uint32_t wantSince;       // V: when it was asked to move this way
   uint32_t rampedAt;        // V: when the power last got within 1% of `target`
+  uint32_t startPulses;     // V: the pulse count when it was asked to move
+  bool started;             // V: it has turned since (a couple of pulses)
 };
 
 #if defined(ESP32)
@@ -271,7 +273,15 @@ static const float TRIM_STEP = 3;          // percent per second at most: with a
 static const float TRIM_MAX = 25;
 static const uint32_t RAMPED_MS = 500;     // after a ramp, let the wheel catch up before trimming
 static const uint32_t HOLD_MS = 100;
-static const uint32_t NO_PULSE_MS = 2000;  // powered but no pulses: blocked, or a loose wire
+static const uint32_t NO_PULSE_MS = 3000;  // powered but no pulses: blocked, or a loose wire
+// Starting from standstill takes far more power than the bench's PPS_PER_PCT: on grass,
+// and most of all turning on the spot (the tyres scrub sideways). Jan 2 on the course:
+// 0.6 mph a wheel only buzzed until "no pulses". So until a wheel has turned, the trim
+// rises quickly; once it turns, half of that comes off (moving takes less than starting).
+// Capped: a wheel with its hall wire off really is turning, and gets no faster than this.
+static const float START_STEP = 12;        // percent per second, until the first pulses
+static const int START_MAX_PCT = 35;
+static const float TRIM_FAST = 10;         // percent per second down, when well over the speed
 
 void holdSpeed() {
   for (int i = 0; i < 2; i++) {
@@ -285,10 +295,22 @@ void holdSpeed() {
     }
     int dir = m.want > 0 ? 1 : -1;
     float err = fabsf(m.want) - rate[i], base = fabsf(m.want) / PPS_PER_PCT;
+    if (!m.started && pulses[i] - m.startPulses >= 2) {
+      m.started = true;
+      m.trim = constrain(m.trim / 2, -TRIM_MAX, TRIM_MAX);
+    }
+    if (!m.started) {
+      // the reversing pause and the ramp first, then more until it moves
+      if (m.now * dir > 0 && abs(m.now - m.target) <= 1 && base + m.trim < START_MAX_PCT)
+        m.trim += START_STEP * HOLD_MS / 1000;
+      m.target = dir * constrain((int)lroundf(base + m.trim), 1, max((int)lroundf(base), START_MAX_PCT));
+      continue;
+    }
     bool full = base + m.trim >= MAX_PCT && err > 0, least = base + m.trim <= 1 && err < 0;
     if (m.now * dir <= 0 || abs(m.now - m.target) > 1) m.rampedAt = millis();
     if (millis() - m.rampedAt >= RAMPED_MS && !full && !least) {
-      float step = constrain(TRIM_GAIN * err, -TRIM_STEP, TRIM_STEP) * HOLD_MS / 1000;
+      float down = err < -0.5f * fabsf(m.want) ? TRIM_FAST : TRIM_STEP;   // well over: come down sooner
+      float step = constrain(TRIM_GAIN * err, -down, TRIM_STEP) * HOLD_MS / 1000;
       m.trim = constrain(m.trim + step, -TRIM_MAX, TRIM_MAX);
     }
     m.target = dir * constrain((int)lroundf(base + m.trim), 1, MAX_PCT);
@@ -306,6 +328,8 @@ void driveMph(float left, float right, uint32_t ms = RUN_MS) {
     else if (m.want * want <= 0) {  // starting or reversing; a repeat keeps its trim
       m.trim = 0;
       m.wantSince = millis();
+      m.startPulses = pulses[i];
+      m.started = false;
     }
     m.want = want;
     running = running || want != 0;

@@ -28,8 +28,11 @@ bool pulledDown = false;
 Port Serial, Serial1;
 
 // Wheels that turn: pulses follow the power as measured on the bench, times a load factor
-// (1 = as measured, less = harder to turn, 0 = no pulses at all).
+// (1 = as measured, less = harder to turn, 0 = no pulses at all). stick: percent of power
+// a standing wheel needs before it moves (grass, turning on the spot); moving, it loses
+// 40% of that to the ground.
 float load[2] = {1, 1};
+float stick = 0;
 void turnWheels() {
   static float speed[2], part[2];
   static uint32_t last = micros();
@@ -38,7 +41,10 @@ void turnWheels() {
   last = now;
   for (int i = 0; i < 2; i++) {
     bool braked = !pins[motors[i].brake];
-    float goal = braked ? 0 : pwm[i] / 10.23f * PPS_PER_PCT * load[i];
+    float pct = pwm[i] / 10.23f;
+    if (speed[i] < 0.5f && pct < stick) pct = 0;           // not enough to get it going
+    else pct = pct > stick * 0.4f ? pct - stick * 0.4f : 0;
+    float goal = braked ? 0 : pct * PPS_PER_PCT * load[i];
     speed[i] += (goal - speed[i]) * min(1.0f, dt / (braked ? 0.03f : 0.15f));
     part[i] += speed[i] * dt;
     if (part[i] >= 1) part[i] -= 1, pulses[i] = pulses[i] + 1, pulseUs[i] = now - part[i] / speed[i] * 1e6f;
@@ -48,6 +54,7 @@ void turnWheels() {
 int main(int argc, char **argv) {
   for (int i = 0; i < 2 && i + 1 < argc; i++) load[i] = atof(argv[i + 1]);
   if (argc > 3) batteryV = atof(argv[3]);
+  if (argc > 4) stick = atof(argv[4]);
 #ifdef _WIN32
   timeBeginPeriod(1);  // or a 1 ms sleep takes 16
   _setmode(0, _O_BINARY), _setmode(1, _O_BINARY);
@@ -74,13 +81,14 @@ class S3:
     def __init__(self, exe, *load):
         self.p = subprocess.Popen([exe, *map(str, load)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, bufsize=0)
-        self.pins, self.said = [0] * 6, []
+        self.pins, self.said, self.pct = [0] * 6, [], [0]   # pct: the most power a wheel got
         threading.Thread(target=self._watch, daemon=True).start()
 
     def _watch(self):
         for line in self.p.stderr:
             if line.startswith(b"PINS"):
                 self.pins = [int(x) for x in line.split()[1:]]
+                self.pct.append(max(self.pins[0], self.pins[3]) / 10.23)
             else:
                 self.said.append(line.decode().strip())
 
@@ -139,7 +147,8 @@ def main():
         ok(f"refuses: {name}", s3.wheel(0) == s3.wheel(1) == "braked")
     s3.raw(b"\x00\xff$$V 1" + good)
     time.sleep(0.45)
-    ok("takes a good line after noise", s3.wheel(0) == s3.wheel(1) == 12, s3.pins)
+    # 0.75 mph: the first guess 12%, a little more until the wheel has turned (start boost)
+    ok("takes a good line after noise", s3.wheel(0) == s3.wheel(1) and 12 <= s3.wheel(0) <= 16, s3.pins)
     t = until(lambda: s3.wheel(0) == s3.wheel(1) == "braked", 3)
     ok("Pi goes silent: slows and brakes by itself", t and t < 0.8, f"{t} s more")
 
@@ -298,6 +307,23 @@ def main():
     ok("... and it still drives", near(1.5, 1.5), mph())
     m._got(motorlink.frame("B 3500").strip())
     ok("dips under load: volts show it, the percent doesn't move", batt() == (pct, 35.0), batt())
+
+    # on grass: a standing wheel needs 25% before it moves (Jan 2: 0.6 mph only buzzed)
+    s3 = swap(1, 1, -1, 25)
+    push(0, 1, 4)
+    ok("grass, turning on the spot at 0.6 mph: both wheels get going", near(0.6, 0.6, 0.25)
+       and g.status()["state"] == "manual", (mph(), g.status()["msg"]))
+    g.drive(0, 0), time.sleep(1.5)
+    g.drive(0.2, 0), time.sleep(0.3)
+    push(0.2, 0, 4)
+    ok("grass, creeping forward at 0.3 mph: gets going, holds it", near(0.3, 0.3, 0.15)
+       and "turning" not in g.status()["msg"], (mph(), g.status()["msg"]))
+    g.drive(0, 0), time.sleep(1.5)
+    s3 = swap(1, 0, -1, 0)
+    push(0, 1, 5)
+    t0 = max(s3.pct)
+    ok("hall wire off: stops within 3 s, never over the start cap", "turning" in g.status()["msg"]
+       and t0 <= 36, (t0, g.status()["msg"]))
     g.drive(0, 0)
     s3 = swap(1, 1, 0)
     time.sleep(3)

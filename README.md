@@ -147,7 +147,8 @@ python tools/fetch_elevation.py
 Off unless switched on, on the Pi: `sudo bash pi/self-drive.sh field` (an empty area:
 only the distance is checked), `course` (the course showing: a legal spot, in a straight
 line that crosses no green, tee, bunker or water) or `off`. Then hold the map, tap
-**Send cart**, press **GO** on the remote. It turns to face the spot (compass), drives
+**Send cart**, press **GO** on the remote. It turns to face the spot (compass; in a tight
+forward arc, not on the spot), drives
 there at 1 mph at most (less if Settings says so), 30 m at most, and stops within about
 1-3 m of where the GPS says the spot is (the GPS itself is a couple of metres off).
 **It sees no obstacles: walk beside it with STOP in hand.** It stops on STOP, the

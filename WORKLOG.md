@@ -36,6 +36,24 @@ what's next). Details belong in the docs it links to; keep this short.
   (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
 - **Next:** wheel pulses to the Pi, then steering in the simulator.
 
+## First self-drive try on the course: "a wheel isn't turning", Jan 2 2027 (fixed, PC only)
+
+- Mark at Tashua, self-drive `course`: hold, Send cart, GO all worked; then a faint buzz
+  and "a wheel isn't turning"; the remote still drove. Cause: the drive began by turning
+  on the spot at 0.6 mph a wheel; the S3 starts from the bench's PPS_PER_PCT (about 10%)
+  and trimmed 3%/s after 0.5 s, so on grass, tyres scrubbing, the wheels never turned and
+  the 2 s no-pulse stop fired. (The remote's own spin is also 0.6 mph; Mark drove forward.)
+- S3: until a wheel has given 2 pulses, trim +12%/s up to 35% power (`START_STEP`,
+  `START_MAX_PCT`; capped since a loose hall wire looks the same and the wheel really
+  turns); once it turns, half the extra comes off; trim down up to 10%/s when well over;
+  `NO_PULSE_MS` 3 s. test_link: simulated sticking wheels (argv 4, % to break away): 25%
+  stick, spin at 0.6 and creep at 0.3 both get going (old firmware: both "a wheel isn't
+  turning", as on the course); hall wire off still stops, power never over 35%.
+- Pi: steer.py turns in a forward arc (outer wheel at the top speed, inner 0.4 mph).
+  test_steer all pass (one 3% slip seed 7.0 m: GPS 3.8 m off as it stopped);
+  test_selfdrive all pass.
+- **Needs both:** flash the S3 and update the Pi. Then try again on grass.
+
 ## Course list didn't show a newly installed course, Jan 2 2027 (fixed, PC only)
 
 - Mark: TPC River Highlands "installed" but wasn't in the course selector. The screen

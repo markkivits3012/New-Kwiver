@@ -9,7 +9,7 @@ on average, but jumps a metre or two). Which way it faces: the compass, read onl
 standing still (the motors swing it); then the wheels, turned to fit the GPS path
 of the last few metres (see Pose).
 
-What it does (Steer): face the goal turning on the spot, drive toward it steering as
+What it does (Steer): face the goal turning in a tight forward arc, drive toward it steering as
 it goes, stop within ARRIVE_M of it (or within PASSED_M, once past it
 or no longer getting closer). It stops and says why instead if the GPS is
 lost, poor or jumps, if the cart isn't getting closer, or if it drives much further
@@ -25,7 +25,9 @@ PASSED_M = 3.0          # this close and gone past, or no closer for NEAR_STALL_
 NEAR_STALL_S = 4.0      # (close up, the GPS moving the estimate keeps it circling)
 FACE_DEG = 12           # facing the goal this well: drive
 REFACE_DEG = 50         # this far off while driving: stop and turn again
-TURN_MPH = 0.6          # each wheel, turning on the spot (as the remote does)
+ARC_INNER_MPH = 0.4     # turning: the outer wheel at the top speed, the inner one at this,
+                        # both forward: a tight arc (about 0.6 m radius). Not on the spot:
+                        # the tyres scrub sideways, and on grass the wheels wouldn't start (Jan 2)
 SLOW_M = 6.0            # start slowing this far from the goal
 MIN_MPH = 0.4
 STEER_GAIN = 1.2        # turn rate (rad/s) per radian of heading error
@@ -254,8 +256,8 @@ class Steer:
             if left * math.copysign(1, self.turn_left) < math.radians(4):
                 self.state, self.still_since = "settling", None
                 return 0.0, 0.0
-        s = TURN_MPH if self.turn_left > 0 else -TURN_MPH
-        return s, -s
+        fast, slow = self.top, min(ARC_INNER_MPH, self.top)
+        return (fast, slow) if self.turn_left > 0 else (slow, fast)
 
     def _drive(self, dist, err):
         v = self.top * MPS_PER_MPH

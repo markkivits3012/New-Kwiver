@@ -36,7 +36,29 @@ what's next). Details belong in the docs it links to; keep this short.
   (expectations older than the Jan 1 BATT_SCALE / curve). Fix the test or the numbers.
 - **Next:** wheel pulses to the Pi, then steering in the simulator.
 
-## Self-driving, step 2: wheel distances to the Pi, Jan 2 2027 (PC only)
+## Self-driving, step 3: drive to a point, in the simulator, Jan 2 2027 (PC only)
+
+- `server/steer.py` (pure logic, not connected: the real cart still refuses every
+  go-to). Pose: wheels' path between fixes, pulled 15% toward each GPS fix; heading =
+  compass at standstill, then the wheels' heading turned to fit the GPS path of the
+  last 4 m (chord angle; takes out slip, uneven tyres, a wrong wheel spacing). Steer:
+  settle 1.5 s, read compass, turn on the spot (0.6 mph a wheel) to within 12 deg,
+  drive (slows inside 6 m, no wheel over the speed setting), re-turn if 50 deg off;
+  arrived within 1 m, or within 3 m once past or no closer for 4 s.
+  Stops with a reason: GPS lost (2 s), too rough (> 5 m), jumps (> 8 m), not closer
+  by 1 m in 12 s, driven > 1.5x the distance + 10 m, no compass, couldn't face it.
+- First tries (GPS track correcting the wheels' heading, then learning a drift)
+  failed with slip; the chord fit is what works.
+- `motor/sim/test_steer.py` (+ `--plot`): 40 seeded runs per case, all pass. GPS
+  wandering 1.5 m: median 2-2.7 m from the goal, worst 5.5; 3% / 5% slip, compass
+  20 deg off, spacing +-15%, 3 mph, 150 m: all arrive within 6 m. GPS wandering 3 m:
+  worst 11.6 m. The misses are the GPS's own error, not the steering.
+- Wheel spacing (`TRACK_M`): **0.50 m on the test rig** (Mark, Jan 2); re-measure on the
+  real cart.
+- **Next:** connect it: `MotorTrolley.goto` runs Steer at 10 Hz behind the gate, off
+  unless switched on (a setting or a flag), first field test in an empty area.
+
+## Self-driving, step 2: wheel distances to the Pi, Jan 2 2027 (on the cart, 21cedb6)
 
 - S3 sends `P <left mm> <right mm>` every 0.2 s, a line of its own (S3 and Pi can be
   updated separately). Pulses are signed by the direction each wheel was last driven
@@ -45,8 +67,10 @@ what's next). Details belong in the docs it links to; keep this short.
 - `motor/sim/test_link.py`: new checks pass (3 s forward at 1.5 mph: 1.99 / 1.99 m;
   back at half speed: -1.0 / -0.96; spin right: +0.79 / -0.79; still: no change). The
   same 4 old battery checks still fail.
-- **To check on the cart:** flash the S3, update the Pi; `STATUS` in the S3 monitor shows
-  `distance:`; push the cart 10 m along a tape with the remote, compare.
+- **On the cart, Jan 2:** S3 flashed, Pi updated. Driven over a 7 m mark (a little past
+  it): odo 7.544 / 7.51 m, wheels within 0.5% of each other. Read with
+  `curl -sN --max-time 3 http://localhost:8080/api/trolley | grep -o '"odo": \[[^]]*\]'`.
+  A stopped-exactly-at-the-mark run would check WHEEL_IN; not needed for now.
 
 ## GPS accuracy on the home screen, Jan 2 2027 (simulator only)
 

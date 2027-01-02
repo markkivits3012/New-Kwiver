@@ -14,7 +14,7 @@ Python server. **The Pi has no internet on the course.**
 | Path | What |
 |---|---|
 | `app/` | Front end: `index.html`, `app.js` (map, holes, tees, next-hole prompt), `menus.js` (Menu / Score / Settings), `style.css` |
-| `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's link, through the radio bridge), `trolley.py` (the gate every cart command passes), `motorlink.py` (the real wheels, over UART3), `compass.py` (the GPS's compass, I2C) |
+| `server/` | `gps_server.py` (HTTP + SSE), `store.py` (saved state), `coursedir.py` (where a course's files live), `remote.py` (handheld remote's link, through the radio bridge), `trolley.py` (the gate every cart command passes), `motorlink.py` (the real wheels, over UART3), `compass.py` (the GPS's compass, I2C), `steer.py` (drive to a point; tested with `motor/sim/test_steer.py`) |
 | `remote/` | Handheld remote firmware (ESP32-S3, Arduino under PlatformIO); `PROTOCOL.md` is the wire format, keep it and `server/remote.py` in step; screens are LVGL in `src/ui.cpp`, check them with `remote/sim/render.py`; joystick rules in `src/stick.h`, `remote/sim/test_stick.py` |
 | `bridge/` | Radio bridge firmware (ESP32-S3 DevKitC-1 or C3, PlatformIO; wired to the Pi's UART2, USB for checks): ESP-NOW to the remote, whole messages to the Pi as serial lines; framing shared with the remote in `remote/include/espnow_link.h` |
 | `motor/` | Wheel motor controller firmware (ESP32-S3 DevKitC-1, or the NodeMCU/ESP8266 it was first tested on, + two ZS-X11H boards, PlatformIO); fails safe on its own (commands time out). Link to the Pi in `src/pilink.h`, keep it and `server/motorlink.py` in step; test both with `motor/sim/test_link.py` |

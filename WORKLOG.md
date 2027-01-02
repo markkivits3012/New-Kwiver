@@ -4,6 +4,20 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Self-driving, step 1: the compass, Jan 2 2027 (not wired yet)
+
+- Mark chose the compass first (heading standing still); target "within a few metres",
+  so today's GPS, no RTK yet. Still missing before it drives itself: a hardware emergency
+  stop, wheel pulses to the Pi, the steering code, then obstacle sensing.
+- `server/compass.py`: finds the BK-880's chip (QMC5883L / QMC5883P / IST8310 / HMC5883L),
+  live readings, `--calibrate` (turn right, two circles, 60 s), `--front DEG`; saves
+  `/var/lib/golf-map/compass.json`. Not in the server yet. `pi/gpio-serial.sh` switches
+  I2C on. Wiring: SDA pin 3, SCL pin 5, check both are 3.3 V first ([WIRING.md](WIRING.md)).
+  `wiring.svg` not updated.
+- Tested on the PC with a simulated chip only (both mounting ways: under 1 deg error).
+- **Next on the cart:** wire it, `sudo bash pi/gpio-serial.sh`, reboot, run it; compare the
+  size column with the motors off and driving (a big change = mount the GPS higher).
+
 ## GPS accuracy on the home screen, Jan 2 2027 (simulator only)
 
 - Under the GPS dot: "No fix yet", or "±N yds" from gpsd's `eph` once there's a fix.

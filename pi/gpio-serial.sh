@@ -10,6 +10,8 @@
 #                    bridge GND -> pin 30        (wiring: bridge/README.md)
 #   motors on UART3  S3 GPIO17 -> pin 29 (GPIO5) S3 GPIO18 -> pin 7 (GPIO4)
 #                    S3 GND -> pin 9             (wiring: motor/README.md)
+#   GPS compass, I2C GPS SDA -> pin 3 (GPIO2)    GPS SCL -> pin 5 (GPIO3)
+#                    (ground through the GPS's pin 34; check: python3 server/compass.py)
 #
 # Grounds go to the Pi too, also when the 5 V comes from elsewhere. gpsd reads
 # /dev/gps-uart; the map server finds /dev/golfmap-bridge and /dev/golfmap-motor
@@ -48,6 +50,7 @@ echo "== $CFG"
 add_cfg "dtoverlay=uart5" "GPS on UART5 (pins 32/33)"
 add_cfg "dtoverlay=uart2" "radio bridge on UART2 (pins 27/28)"
 add_cfg "dtoverlay=uart3" "motor controller on UART3 (pins 7/29)"
+add_cfg "dtparam=i2c_arm=on" "I2C for the GPS's compass (pins 3/5)"
 # Pins 27/28 are the HAT EEPROM's: at boot the firmware probes them for one,
 # which would put junk on the bridge's line.
 add_cfg "force_eeprom_read=0" "no HAT EEPROM probe on pins 27/28 (the bridge's)"

@@ -30,6 +30,12 @@ CART_RE = re.compile(r"KW-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}")
 ID = re.compile(r"[a-z0-9_-]{1,40}")
 SHA = re.compile(r"[0-9a-f]{64}")
 TIMEOUT = 20
+# Checking by itself (start_auto): first a minute after start, then every 15 min; every
+# 5 min after the site couldn't be reached (no Wi-Fi yet, say), so it catches the
+# clubhouse Wi-Fi soon after joining. Quiet unless something was installed.
+AUTO_FIRST_S = 60
+AUTO_EVERY_S = 15 * 60
+AUTO_RETRY_S = 5 * 60
 MAX_LISTING = 200_000
 CHUNK = 64 * 1024
 
@@ -104,6 +110,7 @@ class Updater:
         self._lock = threading.Lock()
         self._busy = False
         self.st = {"state": "idle", "msg": "", "course": None, "got": 0, "size": 0, "installed": [], "t": None}
+        self.auto = {"at": None, "reached": None}  # the last check it made by itself
         restored = recover(self.dir)
         if restored:
             print(f"updates: put back {', '.join(restored)} after an interrupted install")
@@ -114,7 +121,7 @@ class Updater:
             st = dict(self.st)
         paired = self.cart.get("paired") or {}
         return {"cart": self.cart["id"], "server": bool(self.url),
-                "paired": bool(paired), "owner": paired.get("owner"), **st}
+                "paired": bool(paired), "owner": paired.get("owner"), "auto": dict(self.auto), **st}
 
     def _set(self, **kw):
         with self._lock:
@@ -172,16 +179,37 @@ class Updater:
         return True, self.status()
 
     # ---- check, download, install -------------------------------------------------
-    def check(self):
+    def check(self, auto=False):
+        """Check, download and install what's new. auto: a check the cart makes by itself,
+        which leaves what Settings shows alone unless it installed something."""
         with self._lock:
             if self._busy:
                 return False, "Already checking."
             self._busy = True
-        self._set(state="checking", msg="Asking the Kwiver site…", course=None, got=0, size=0, installed=[])
-        threading.Thread(target=self._run, daemon=True).start()
+            before = dict(self.st)
+        if not auto:
+            self._set(state="checking", msg="Asking the Kwiver site…", course=None, got=0, size=0, installed=[])
+        threading.Thread(target=self._run, args=(auto, before), daemon=True).start()
         return True, self.status()
 
-    def _run(self):
+    def start_auto(self):
+        """Check by itself from now on (the screen offers a restart if the course on it
+        changed; nothing on screen is swapped without the player)."""
+        if self.url:
+            threading.Thread(target=self._auto_loop, daemon=True).start()
+
+    def _auto_loop(self):
+        time.sleep(AUTO_FIRST_S)
+        while True:
+            wait = AUTO_EVERY_S
+            if self.cart.get("paired") and self.check(auto=True)[0]:
+                while self._busy:
+                    time.sleep(1)
+                if self.auto["reached"] is False:
+                    wait = AUTO_RETRY_S
+            time.sleep(wait)
+
+    def _run(self, auto=False, before=None):
         done = []
         try:
             have = self.downloads()
@@ -203,16 +231,30 @@ class Updater:
                 msg = "Everything is up to date."
             else:
                 msg = f"Installed {len(done)} course{'s' * (len(done) != 1)}."
-            self._set(state="done", msg=msg, course=None, installed=done)
+                if auto:
+                    msg += time.strftime(" (checked by itself at %H:%M)")
+            self.auto = {"at": time.time(), "reached": True} if auto else self.auto
+            if auto and not done:
+                self._set(**before)  # nothing new: leave Settings as it was
+            else:
+                self._set(state="done", msg=msg, course=None, installed=done)
         except UpdateError as e:
-            self._set(state="error", msg=str(e), installed=done)
+            self._failed(auto, before, done, str(e), reached=not str(e).startswith("Can't reach"))
         except Exception as e:  # keep the old courses; say what broke
-            self._set(state="error", msg=f"Update failed: {e.__class__.__name__}: {e}", installed=done)
+            self._failed(auto, before, done, f"Update failed: {e.__class__.__name__}: {e}", reached=True)
         finally:
             with self._lock:
                 self._busy = False
             if done:
                 self.on_installed(done)
+
+    def _failed(self, auto, before, done, msg, reached):
+        if auto:
+            self.auto = {"at": time.time(), "reached": reached}
+            if not done and not reached:
+                self._set(**before)  # no Wi-Fi yet: not worth a message
+                return
+        self._set(state="error", msg=msg, installed=done)
 
     def _have(self):
         return ",".join(f"{k}:{v.get('sha256', '')}" for k, v in sorted(self.downloads().items()))

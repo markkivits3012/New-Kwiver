@@ -575,6 +575,7 @@ def main():
     _state["store"] = Store(args.log_dir)
     # before the course list: it reads downloaded courses too
     _state["updater"] = updates.Updater(args.log_dir, args.updates_url, courses_installed)
+    _state["updater"].start_auto()  # checks by itself when it can reach the site
     coursedir.use_downloads(_state["updater"].dir)
     _state["courses"] = [coursedir.summary(c) for c in coursedir.ids()]
     saved = _state["store"].saved_course()  # picked on the screen; beats --course

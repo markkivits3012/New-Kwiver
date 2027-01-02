@@ -4,6 +4,20 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## Cart checks for course updates by itself, Jan 2 2027 (simulator only)
+
+- Mark asked for course edits on the admin site (e.g. cart stops) to reach a paired cart.
+  Still a pull: publish on the admin site; the cart now checks by itself (1 min after
+  start, then every 15 min, every 5 while unreachable) and installs. If the course on
+  screen changed, a "Course updated" banner offers Restart (asks first) / Not now.
+  Never switches on its own. Details: [DELIVERY.md](DELIVERY.md) section 4.
+- Code: `Updater.start_auto()` in `server/updates.py` (quiet when nothing new or no
+  Wi-Fi), `#updbanner` in `app/index.html`, `watchUpdates()` in `app/menus.js`.
+- **Tested on the PC** with a stand-in site: installs v1 then v2 by itself, quiet when
+  nothing new or unreachable, manual check still works, banner at 800x480 clear of
+  Flyover and the hole header, Not now stays dismissed, Restart reloads the course.
+- **Untested:** on the Pi against admin.kwivergolf.com (publish a course, wait ≤15 min).
+
 ## Cart battery reading, Dec 31 2026 (works: 96% on the Pi, Jan 1)
 
 - **Four 100k + 22k** + 0.1 uF (the kit's electrolytic, + to GPIO8) into **GPIO8** on the motor S3 (changed Jan 1 from four

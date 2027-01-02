@@ -98,6 +98,15 @@ Decided (Dec 10 2026):
   list. If the course on screen was updated, the screen says so and offers
   "Restart now" (the same restart as a course switch); otherwise it loads at
   the next start.
+- **Checks by itself** (paired carts only): a minute after start, then every
+  15 minutes (every 5 while the site can't be reached, e.g. no Wi-Fi on the
+  course). It installs the same way as the button. A check that finds nothing,
+  or can't reach the site, leaves the Settings message alone; `/api/updates`
+  has `auto: {at, reached}` for the last one. If the course on screen was
+  updated, a **"Course updated – Restart to load it"** banner appears over the
+  map (left of Flyover); Restart asks first, "Not now" hides it until the next
+  update. Publishing a course on the admin site (e.g. new cart stops) reaches a
+  paired cart with Wi-Fi within about 15 minutes.
 - Downloads run in a background thread; the screen polls
   `GET /api/updates` for progress (state, course, bytes, message).
 

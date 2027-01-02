@@ -207,6 +207,34 @@
     bannerFor = c;
     $("coursebanner").hidden = !c;
     if (c) $("coursebannertext").innerHTML = `GPS says you're at<b>${esc(c.name)}</b>`;
+    updBanner();
+  }
+
+  // The cart checks for course updates by itself (updates.py). If the course on screen
+  // was updated it's never swapped on its own: this offers the restart. "Not now" holds
+  // until another update arrives. The course banner goes first: one banner at a time.
+  let updReady = false, updSeen = null, updDismissed = null;
+  function updBanner() {
+    $("updbanner").hidden = !(updReady && updDismissed !== updSeen && $("coursebanner").hidden && !open);
+  }
+  function watchUpdates() {
+    if (!location.protocol.startsWith("http") || open === "updates") return;
+    api("/api/updates").then(r => {
+      updReady = !!r.restart;
+      if (updReady && r.t && (r.installed || []).length) updSeen = r.t;
+      updBanner();
+    }, () => {});
+  }
+  function restartForUpdate() {
+    modal(`<h2>Restarting…</h2><p>One moment.</p>`, true);
+    return api("/api/updates/restart", {}).then(() => {
+      // like a course switch: reload once the server is back with the new copy
+      const t0 = Date.now();
+      const poll = () => api("/api/updates")
+        .then(r => (!r.restart || Date.now() - t0 > 30000 ? location.reload() : setTimeout(poll, 800)))
+        .catch(() => setTimeout(poll, 800));
+      setTimeout(poll, 1200);
+    }, e => { closeModal(); toast(String(e)); });
   }
 
   function askSwitch(c) {
@@ -243,6 +271,7 @@
     }
     open = which;
     $("sheet").hidden = !which;
+    updBanner();
     draw();
     armIdle();
   }
@@ -887,16 +916,13 @@
       case "pkey": pairBuf = arg === "⌫" ? pairBuf.slice(0, -1) : (pairBuf + arg).slice(0, 6); return pairPad();
       case "pair-go": return pairGo();
       case "upd-check": return api("/api/updates/check", {}).then(r => { upd = { ...upd, ...r }; draw(); }, e => toast(String(e)));
-      case "upd-restart":
-        modal(`<h2>Restarting…</h2><p>One moment.</p>`, true);
-        return api("/api/updates/restart", {}).then(() => {
-          // like a course switch: reload once the server is back with the new copy
-          const t0 = Date.now();
-          const poll = () => api("/api/updates")
-            .then(r => (!r.restart || Date.now() - t0 > 30000 ? location.reload() : setTimeout(poll, 800)))
-            .catch(() => setTimeout(poll, 800));
-          setTimeout(poll, 1200);
-        }, e => { closeModal(); toast(String(e)); });
+      case "upd-restart": return restartForUpdate();
+      case "updbannergo":
+        return modal(`<h2>Restart with the updated course?</h2>
+          <p>Takes a few seconds. Your scores are kept; the cart stops while it restarts.</p>
+          <div class="mrow"><button class="tbtn" data-act="close">Not now</button>
+          <button class="tbtn go" data-act="upd-restart">Restart</button></div>`);
+      case "updbannerno": updDismissed = updSeen; return updBanner();
       case "history": return show("history");
       case "hist": histSel = +arg; return draw();
       case "histpage": histPage = +arg; histSel = histPage * HIST_PAGE; return draw();
@@ -977,6 +1003,7 @@
   onRelease($("sheet"), act);
   onRelease($("modal"), act);
   onRelease($("coursebanner"), act);
+  onRelease($("updbanner"), act);
 
   A.hooks.render = () => { badge(); suggestClub(); };
   A.hooks.toast = toast;
@@ -1005,6 +1032,8 @@
       }), () => {});
   }
   setInterval(reportScreen, 1000);
+  setInterval(watchUpdates, 20000);
+  setTimeout(watchUpdates, 3000);
 
   // ---- start ---------------------------------------------------------------------------
   Promise.all([

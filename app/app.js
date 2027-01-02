@@ -690,6 +690,8 @@
     const live = !!fix && Date.now() - fix.t < STALE_MS;
     $("fromtee").hidden = live && dist(fix.p, courseCenter) <= OFF_COURSE_M;
     indicate("gps", live);
+    // under the GPS dot: how far off the position may be (gpsd's estimate), or no fix
+    $("gpsacc").textContent = !live ? "No fix yet" : fix.acc ? `±${Math.max(1, yd(fix.acc))} yds` : "Fix";
   }
 
   // a dot at the bottom of the panel: connected or not, and a battery (null = not known)

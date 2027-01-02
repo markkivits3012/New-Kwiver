@@ -4,6 +4,11 @@ Where things stand, so work can pick up on another computer. Newest first.
 Update it at the end of a working session (what changed, what's untested,
 what's next). Details belong in the docs it links to; keep this short.
 
+## GPS accuracy on the home screen, Jan 2 2027 (simulator only)
+
+- Under the GPS dot: "No fix yet", or "±N yds" from gpsd's `eph` once there's a fix.
+  Checked at 800x480 with the simulator and with no GPS; real accuracy only on the Pi.
+
 ## Cart checks for course updates by itself, Jan 2 2027 (simulator only)
 
 - Mark asked for course edits on the admin site (e.g. cart stops) to reach a paired cart.

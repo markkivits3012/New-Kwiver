@@ -59,7 +59,8 @@ sun). It's remembered. The 3D view and 3D flyovers still use the photo.
 - **Score button:** to par, holes played, gross and net so far; tap it for the card. While
   the cart moves, and for 3 s after, **STOP** takes its place.
 - **Dots at the bottom:** GPS, cart and remote, green when connected (for GPS: a position)
-  and red when not, with the cart's and the remote's battery. The cart's comes
+  and red when not. Under GPS: "No fix yet", or the fix's accuracy (e.g. "±3 yds",
+  gpsd's estimate). Under cart and remote: their battery. The cart's comes
   from its voltage at rest, so it's a guide, and shows "–" until its sensor is wired
   (motor/README.md). The GPS details are in Settings.
 - With clubs in **My Bag**, a club is suggested beside the Front number: the

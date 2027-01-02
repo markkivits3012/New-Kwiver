@@ -627,9 +627,13 @@ def main():
         mode = self_drive_mode(args.log_dir)
         k = course = None
         if mode == "course":
-            from keepout import KeepOut
-            course = load_course()
-            k = KeepOut(course, terrain=coursedir.path(args.course, "server", "terrain.json"))
+            try:
+                from keepout import KeepOut
+                course = load_course()
+                k = KeepOut(course, terrain=coursedir.path(args.course, "server", "terrain.json"))
+            except Exception as e:   # the map must start anyway: hand driving only then
+                print(f"self-drive off: no keep-out map for this course ({e})")
+                mode, course = None, None
         if mode:
             print(f"SELF-DRIVE ON ({mode}): the cart may drive itself to a spot held on the map")
         _trolley["gate"] = TrolleyGate(MotorTrolley(_get_fix, args.motor, _state["store"].speeds,

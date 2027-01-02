@@ -57,6 +57,12 @@ what's next). Details belong in the docs it links to; keep this short.
   screen quiet, stick takeover, GPS lost all stop it. Screen at 800x480 (faked stream):
   Send cart only with self-drive on, STOP "Driving" and the goal ring while driving.
   test_steer all pass; test_link the same 4 old battery failures.
+- `course` mode: the straight-line check starts 4 m out (`START_FREE_M`: the cart often
+  stands by a tee or green, GPS a metre or two off); a keep-out map that fails to load
+  turns self-drive off, the map still starts. Tashua KeepOut builds in 0.2 s on the PC;
+  from fairway spots on holes 1-6, 5-12 of 12 directions 20 m out are allowed; tee box
+  and green refused.
+- Mark is testing on the course without a PC: `course` mode switched on at home.
 - **First field test (not done):** empty area, `sudo bash tashua-golf-map/pi/self-drive.sh
   field`, good GPS (the screen's "±N yds" small), compass calibrated where the GPS sits,
   spots 10-20 m away, Mark beside it with the remote; power switch as the last resort

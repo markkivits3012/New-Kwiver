@@ -36,6 +36,7 @@ import time
 from routes import Spots
 
 MAX_GOAL_M = 800.0
+START_FREE_M = 4.0               # straight_only: the line is checked from this far out
 GOTO_MIN_INTERVAL_S = 1.0
 GOLFER_STALE_S = 10.0
 TARGETS = ("next_tee", "green_side", "golfer")
@@ -137,8 +138,14 @@ class TrolleyGate:
         if status["state"] in ("driving", "manual"):
             raise ValueError("The cart is moving. Stop it first.")
         if self.k and getattr(self.t, "straight_only", False):
-            # the real cart drives a straight line: nothing it mustn't cross may be on it
-            if not self.k.clear(self.k.xy(at), self.k.xy(p)):
+            # the real cart drives a straight line: nothing it mustn't cross may be on it.
+            # Not counting its first few metres: it often stands beside a tee or green,
+            # and its GPS puts it a metre or two off.
+            a, b = self.k.xy(at), self.k.xy(p)
+            d = math.hypot(b[0] - a[0], b[1] - a[1])
+            if d > START_FREE_M:
+                a = (a[0] + (b[0] - a[0]) * START_FREE_M / d, a[1] + (b[1] - a[1]) * START_FREE_M / d)
+            if not self.k.clear(a, b):
                 raise ValueError("Something it mustn't cross is in the way. Pick a spot in a straight clear line.")
         elif self.k and not self.k.plan(at, p):
             raise ValueError("No route to that spot.")
